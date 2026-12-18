@@ -1,0 +1,5 @@
+OSRS Dashboard is an unofficial fan-made tool. RuneScape and Old School RuneScape are trademarks of Jagex Ltd.
+
+The local Wiki index contains text from https://oldschool.runescape.wiki/, credited by article links in the reader, under CC BY-NC-SA 3.0 unless otherwise stated. Additional terms: https://meta.weirdgloop.org/w/Licensing .
+
+Artwork: OSRSBox catalog (https://github.com/osrsbox/osrsbox-db), OSRS Wiki item images (https://oldschool.runescape.wiki/w/Category:Item_inventory_images) supplemented via https://github.com/Dava96/osrs-icons, and skill icons from RuneLite (https://github.com/runelite/runelite/tree/e30376689bfe344d0cbc0e97cc1ba03a644f9de9/runelite-client/src/main/resources/skill_icons). RuneScape Plain 11 font: https://github.com/RuneStar/fonts (CC0). Terrain credits appear in the map. Shortest Path resource licensing is in payload/osrs-route-map/vendor/LICENSE. Python, Electron, and websockets have their own bundled notices.

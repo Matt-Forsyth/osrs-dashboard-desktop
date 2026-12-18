@@ -1,0 +1,1066 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gielinor Atlas · OSRS Route Planner</title>
+<link rel="stylesheet" href="/assets/theme.css">
+<style>
+:root{
+  color-scheme:dark;
+  --atlas-bg:var(--bg,#111315);--atlas-surface:var(--surface,#191c1e);
+  --atlas-raised:var(--raised,#222629);--atlas-border:var(--line,#303639);
+  --atlas-text:var(--text,#ece8de);--atlas-muted:var(--muted,#a9ada9);
+  --atlas-brass:var(--gold,#e5ba72);--atlas-teal:var(--mint,#80d3ad);
+  --atlas-warn:var(--warn,#e8ad6a);--atlas-radius:var(--radius,10px);
+  --atlas-jump:#f0aaff;--atlas-ground:#182124;
+  --atlas-ui:var(--ui-font,'Avenir Next',Avenir,'Segoe UI',system-ui,sans-serif);
+  --atlas-serif:var(--heading-font,Georgia,'Times New Roman',serif);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--atlas-bg);color:var(--atlas-text);font:14px/1.45 var(--atlas-ui)}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button,input:not([type=checkbox]),select{border:1px solid var(--atlas-border);border-radius:var(--atlas-radius);background:var(--atlas-raised)}
+button{padding:6px 10px}
+button:hover:not(:disabled),select:hover,.filter:hover{border-color:var(--atlas-brass)}
+:focus-visible{outline:2px solid var(--atlas-brass);outline-offset:2px}
+input[type=checkbox]{accent-color:var(--atlas-brass)}
+a{color:var(--atlas-brass);text-underline-offset:.18em}
+h1,h2,p{margin:0}
+h1,h2{font-family:var(--atlas-serif);font-weight:500;line-height:1.15}
+h1{font-size:clamp(22px,2.4vw,27px)}
+h2{font-size:21px}
+small,.muted{color:var(--atlas-muted)}
+[hidden]{display:none!important}
+.atlas-header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--atlas-border);background:var(--atlas-surface)}
+.atlas-header .seal{flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--atlas-border);border-radius:var(--atlas-radius);color:var(--atlas-brass);font:19px var(--atlas-serif)}
+.atlas-header p,.eyebrow{font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--atlas-brass)}
+.atlas-header p{margin-top:3px}
+[data-embedded] .atlas-header{padding-block:5px}
+[data-embedded] .atlas-header h1{font-size:19px}
+[data-embedded] .atlas-header .seal{width:24px;height:24px;font-size:15px}
+[data-embedded] .atlas-header p{display:none}
+.controls-jump{display:none}
+
+/* The absolute canvas cannot set the track size; only the footer is intrinsic. */
+body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh}
+.atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(294px,32vw,350px);min-height:0}
+.map-column{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
+.stage{position:relative;overflow:hidden;background:var(--atlas-ground)}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:focus-visible{outline-offset:-2px}
+canvas.picking{cursor:crosshair}
+canvas.dragging{cursor:grabbing}
+.map-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap;position:absolute;top:10px;left:10px;right:50px;pointer-events:none}
+.map-controls>*{pointer-events:auto}
+.map-controls button,.map-controls label,.north,.map-hint{background:var(--atlas-surface);border:1px solid var(--atlas-border);border-radius:var(--atlas-radius);color:var(--atlas-text);box-shadow:0 1px 3px #11131566}
+.map-controls button,.map-controls label{min-height:34px}
+.map-controls label{display:flex;align-items:center;gap:3px;padding-left:9px;color:var(--atlas-muted)}
+.map-controls select{padding:5px;background:transparent;border:0;color:var(--atlas-text)}
+.map-controls select option{background:var(--atlas-raised)}
+.map-controls .map-toggle{gap:6px;padding:4px 8px;cursor:pointer}
+.map-controls .map-toggle:has(input:checked){color:var(--atlas-brass);border-color:var(--atlas-brass)}
+.heatmap-row{flex-basis:100%;pointer-events:none}
+.heatmap-legend{display:grid;gap:4px;width:max-content;max-width:100%;padding:6px 9px;border:1px solid var(--atlas-border);border-radius:var(--atlas-radius);background:var(--atlas-surface);color:var(--atlas-muted);font-size:11px}
+.heatmap-scale{display:flex;align-items:center;gap:6px;color:var(--atlas-text)}
+.heatmap-ramp{width:64px;height:7px;border-radius:4px;background:linear-gradient(90deg,#8457b5,#c75fa5,#f69264,#ffdf81)}
+#heatmap-status{color:var(--atlas-text)}
+.zoom{min-width:34px;font-size:17px;font-weight:700;line-height:1.2}
+.north{position:absolute;top:10px;right:10px;width:32px;text-align:center;font-size:11px;padding:3px;color:var(--atlas-brass);pointer-events:none}
+.north span{display:block;font-size:16px;line-height:1}
+.map-hint{position:absolute;bottom:10px;left:10px;padding:4px 8px;font-size:12px;max-width:calc(100% - 20px);pointer-events:none}
+.map-hint.active{border-color:var(--atlas-brass);color:var(--atlas-brass)}
+.map-footer{display:flex;align-items:center;gap:2px 12px;flex-wrap:wrap;padding:4px 10px;border-top:1px solid var(--atlas-border);font-size:11px;background:var(--atlas-surface);color:var(--atlas-muted)}
+.map-footer a{margin-inline-start:auto}
+#coordinates{color:var(--atlas-text);font-size:13px}
+#agent-pin-status{max-width:100%;padding:2px 6px;border:1px solid #c8a9ff;border-radius:var(--atlas-radius);background:#241835;color:#ecdfff;font-weight:700;overflow-wrap:anywhere}
+#agent-pin-status:empty{position:absolute;padding:0;border:0}
+#coordinates,#distance,#plane,.coord-row input,.coord-row select,.steps small,.marker-list small,.selection p{font-family:var(--rs-numbers, monospace);font-variant-numeric:tabular-nums}
+
+.atlas-layout aside{background:var(--atlas-surface);border-left:1px solid var(--atlas-border);min-width:0;min-height:0;overflow:auto;scrollbar-color:var(--atlas-muted) var(--atlas-surface)}
+.atlas-layout section{padding:13px 14px;border-bottom:1px solid var(--atlas-border)}
+.section-head{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px}
+.section-head button,.route-actions button,.selection button{font-size:12px}
+.endpoint{border:0;padding:0;margin:0 0 8px;min-width:0}
+.endpoint legend{padding:0 0 4px;font-weight:650}
+.coord-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) auto;align-items:end;gap:5px}
+.coord-row label{display:grid;min-width:0;gap:2px;color:var(--atlas-muted);font-size:11px}
+.coord-row input,.coord-row select{width:100%;min-width:0;min-height:35px;padding:5px;font-size:14px}
+.pick{min-height:35px;font-size:12px;padding:5px 8px}
+.pick[aria-pressed=true]{border-color:var(--atlas-brass);color:var(--atlas-brass)}
+.check{display:flex;align-items:center;gap:7px;margin:6px 0}
+.check input,.filter input{margin:0}
+.primary{width:100%;margin-top:8px;background:var(--atlas-brass);color:var(--atlas-bg);border-color:var(--atlas-brass);font-weight:700;min-height:38px}
+.primary:hover:not(:disabled){background:color-mix(in srgb,var(--atlas-brass),white 16%)}
+.primary:disabled{opacity:.7;cursor:wait}
+.route-options{margin:6px 0;font-size:13px}
+.route-options summary{color:var(--atlas-muted);cursor:pointer}
+.route-options[open] summary{margin-bottom:5px}
+#swap{margin-top:6px}
+.status{margin-top:8px;font-size:13px;color:var(--atlas-muted)}
+.status.error,#location-status[data-state=stale],#location-status[data-state=instanced]{color:var(--atlas-warn)}
+#location-status[data-state=live]{color:var(--atlas-teal)}
+.location-row{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-top:6px}
+.location-row button,.location-row .status{font-size:12px}
+.location-row .status{margin:0}
+#route-result{margin-top:8px}
+#fare-warning{color:var(--atlas-warn)}
+.route-actions{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.steps{padding-left:22px;margin:8px 0 0;max-height:160px;overflow:auto;color:var(--atlas-jump);font-size:13px}
+.steps button{color:var(--atlas-text);padding:4px 6px;margin:3px 0;text-align:left;width:100%}
+.steps small,.marker-list small{display:block;font-size:13px}
+#search{width:100%;padding:7px 9px;margin:2px 0 7px}
+.filters{display:flex;gap:4px;flex-wrap:wrap}
+.filter{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--atlas-border);background:var(--atlas-raised);border-radius:var(--atlas-radius);font-size:11px;cursor:pointer}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:var(--marker,var(--atlas-muted))}
+.marker-list{list-style:none;padding:0;margin:6px 0 0;max-height:202px;overflow:auto}
+.marker-list li{border-top:1px solid var(--atlas-border)}
+.marker-list button{display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:0;border-radius:0;background:none;overflow-wrap:anywhere}
+.marker-list button:hover,.marker-list button[aria-current=true]{background:var(--atlas-raised)}
+.marker-list button:focus-visible{outline-offset:-2px}
+.marker-list small{margin-top:2px}
+.selection{background:var(--atlas-raised);border:1px solid var(--atlas-border);padding:8px;margin-top:8px;border-radius:var(--atlas-radius)}
+.selection strong{overflow-wrap:anywhere;display:block}
+.selection p{font-size:12px;color:var(--atlas-muted);margin:4px 0 7px}
+.selection .quest-wiki{display:flex;align-items:center;justify-content:center;min-height:44px;margin:0 0 7px;padding:6px 10px;border-radius:var(--atlas-radius);background:var(--atlas-brass);color:var(--atlas-bg);font-weight:700;text-decoration:none}
+.selection .quest-wiki:hover{background:color-mix(in srgb,var(--atlas-brass),white 16%);text-decoration:underline}
+.coverage p{color:var(--atlas-muted);font-size:12px;margin-top:5px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--atlas-muted)}
+.legend i{display:inline-block;vertical-align:middle;width:14px;border-top:3px solid var(--atlas-brass);margin-right:4px}
+.legend .jump{border-top:2px dashed var(--atlas-jump)}
+
+@media(min-width:701px) and (max-height:460px){
+  .atlas-header{padding-block:6px}
+  .atlas-header h1{font-size:20px}
+  .atlas-header .seal{width:24px;height:24px;font-size:15px}
+  .atlas-header p{display:none}
+}
+@media(max-width:700px), (max-height:190px){
+  body{display:block;height:auto}
+  .atlas-layout{display:block}
+  .atlas-header{flex-wrap:wrap;gap:4px 10px}
+  .controls-jump{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:auto;font-size:12px;white-space:nowrap}
+  .map-column{display:block}
+  .stage{height:clamp(300px,58dvh,560px)}
+  .map-footer{border-bottom:1px solid var(--atlas-border);padding-block:8px}
+  .atlas-layout aside{border:0;overflow:visible}
+  .steps,.marker-list{max-height:none;overflow:visible}
+  .coord-row input,.coord-row select,.pick,.primary,.map-controls button,.map-controls label,.marker-list button,#search{min-height:44px}
+  .check,.filter,.route-actions button,.selection button,.steps button,#more-markers,#swap{min-height:44px}
+  .route-options summary{padding-block:12px}
+  .zoom{min-width:44px}
+}
+</style>
+</head>
+<body>
+<header class="atlas-header"><div class="seal" aria-hidden="true">✦</div><div><h1>Gielinor Atlas</h1><p>Old School RuneScape / Route planner</p></div><a class="controls-jump" href="#route-controls">Route controls ↓</a></header>
+<main class="atlas-layout">
+<div class="map-column">
+<div class="stage">
+<canvas id="map" tabindex="0" aria-label="World map. Drag or use arrow keys to pan. Use plus or minus to zoom. In picking mode, press Enter to use the center tile."></canvas>
+<div class="map-controls">
+<button class="zoom" id="zoom-in" type="button" aria-label="Zoom in">+</button><button class="zoom" id="zoom-out" type="button" aria-label="Zoom out">−</button>
+<button id="reset-view" type="button">Reset view</button>
+<label>Plane <select id="plane" aria-label="Map plane"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+<label>Map <select id="layer" aria-label="Map imagery"><option value="terrain">OSRS terrain</option><option value="collision">Collision</option></select></label>
+<label class="map-toggle"><input type="checkbox" id="show-map-icons" autocomplete="off"> Show map icons</label>
+<label class="map-toggle"><input type="checkbox" id="show-city-names" checked> Place names</label>
+<label class="map-toggle"><input type="checkbox" id="heatmap-toggle" aria-controls="heatmap-range heatmap-legend" autocomplete="off"> Activity heatmap</label>
+<label id="heatmap-range" hidden>Range <select id="heatmap-hours" aria-label="Activity time range" aria-describedby="heatmap-help"><option value="24">24h</option><option value="168">7d</option><option value="720">30d</option></select></label>
+<div class="heatmap-row" id="heatmap-legend" hidden><div class="heatmap-legend">
+<div class="heatmap-scale">Fewer samples <span class="heatmap-ramp" aria-hidden="true"></span> More samples</div>
+<p id="heatmap-help">Captured sample density in this view, not time spent. Skips instances.</p>
+<p id="heatmap-status" role="status"></p>
+</div></div>
+</div>
+<div class="north" aria-hidden="true"><span>↑</span>N</div>
+<div class="map-hint" id="hint" aria-live="polite">Drag to pan · Scroll or pinch to zoom</div>
+</div>
+<div class="map-footer"><span id="coordinates">—</span><span id="source-status">Loading map…</span><span id="agent-pin-status" role="status" aria-atomic="true"></span><a href="https://github.com/JoeGandy/RSMap" target="_blank" rel="noopener">RSMap terrain · Aug 2026</a></div>
+</div>
+<aside id="route-controls" tabindex="-1" aria-label="Map and route controls">
+<section aria-labelledby="route-title">
+<div class="eyebrow">Route planner</div>
+<div class="section-head"><h2 id="route-title">Where are you going?</h2></div>
+<form id="route-form">
+<div class="location-row"><p id="location-status" class="status" role="status">Checking your character’s location…</p></div>
+<details class="route-options" id="manual-start"><summary>Set a different start</summary>
+<fieldset class="endpoint" id="manual-start-fields" disabled><legend>Manual start</legend><div class="coord-row">
+<label>X<input id="start-x" type="number" step="1" min="0" max="16383" inputmode="numeric" placeholder="—" required></label><label>Y<input id="start-y" type="number" step="1" min="0" max="16383" inputmode="numeric" placeholder="—" required></label><label>Plane<select id="start-z"><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button class="pick" id="pick-start" type="button" aria-pressed="false" aria-label="Pick start on map">Pick on map</button>
+</div><button id="swap" type="button" aria-label="Swap start and end">⇅ Swap</button></fieldset></details>
+<fieldset class="endpoint"><legend>Destination</legend><div class="coord-row">
+<label>X<input id="end-x" type="number" step="1" min="0" max="16383" inputmode="numeric" placeholder="—" required></label><label>Y<input id="end-y" type="number" step="1" min="0" max="16383" inputmode="numeric" placeholder="—" required></label><label>Plane<select id="end-z"><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button class="pick" id="pick-end" type="button" aria-pressed="false" aria-label="Pick end on map">Pick on map</button>
+</div></fieldset>
+<label class="check"><input type="checkbox" id="transport" aria-describedby="transport-help"> Use transport unlocked by your character</label>
+<small id="transport-help">Routes omit unverified unlocks. Paid routes show how much to bring; carried teleports need a fresh RuneLite capture.</small>
+<button class="primary" id="find-route" type="submit">Find route</button>
+</form>
+<div id="route-status" class="status" role="status">Choose a destination. The route starts from your character’s live location.</div>
+<div id="route-result" hidden><div class="route-actions"><strong id="distance"></strong><button id="fit-route" type="button">Fit route</button><button id="clear-route" type="button">Clear route</button></div><p id="fare-warning" class="status" role="status" hidden></p><label class="check"><input type="checkbox" id="show-route-icons"> Show other map icons</label><div class="legend"><span><i></i>Walk</span><span><i class="jump"></i>Transport</span></div><ol class="steps" id="segments" hidden></ol></div>
+</section>
+<section aria-labelledby="markers-title">
+<div class="section-head"><h2 id="markers-title">Find a landmark</h2></div>
+<input id="search" type="search" placeholder="Search markers by name or coordinates" aria-label="Search markers">
+<div id="filters" class="filters" role="group" aria-label="Marker categories"></div>
+<div id="marker-status" class="status" role="status">Loading markers…</div>
+<div class="selection" id="selection" hidden><strong id="selection-name"></strong><p id="selection-coords"></p><a id="quest-wiki" class="quest-wiki" hidden>Open local Wiki</a><button id="marker-start" type="button" hidden>Use as start</button></div>
+<ul id="marker-list" class="marker-list" aria-label="Matching landmarks"></ul><button id="more-markers" type="button" hidden>Show more</button>
+</section>
+<section class="coverage" aria-labelledby="coverage-title"><h2 id="coverage-title">Data coverage</h2><p>The RSMap terrain snapshot omits map icons and may not show recent game changes. It is a visual reference, not a guarantee of walkability. Collision tiles show routing data where available; blank regions are not verified. The marker list is not a complete index of the game.</p><p>Routes use the backend’s modeled paths and transport. Check quest, level, item and unlock requirements in-game. Walking tiles are not travel time.</p></section>
+</aside>
+</main>
+<script>
+'use strict';
+document.documentElement.toggleAttribute('data-embedded', window.self !== window.top);
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+// Page-relative so both / and a trailing-slash mount such as /map/ work.
+const api = new URL('api/', new URL(location.pathname.replace(/\/[^/]*$/, '/'), location.href));
+// Pin the snapshot: changing cache revisions can shift the full-image origin.
+const terrain = 'https://raw.githubusercontent.com/JoeGandy/RSMap/93d43271e61d2ab8c4e4dbad434087f2bfad35b9/public/tiles/';
+const terrainBounds = [960, 1216, 4224, 12608]; // west, south, east, north
+const home = {x: 3225, y: 3233, scale: 2, z: 0};
+const view = {...home};
+const colors = {town:'#9cdd94', quest:'#ffd36d', building:'#92dcd9', transport:'#eca9ff', teleport:'#90b7ff', other:'#e1e4d7'};
+const mapInk = {ground:'#182124', outline:'#111315', text:'#ece8de', walk:'#e5ba72', start:'#80d3ad', end:'#e8ad6a', jump:'#f0aaff'};
+// Text-only labels; anchors use the local OSRS Wiki's settlement map coordinates.
+// Major cities take priority over towns and villages when label boxes overlap.
+const cityLabels = [
+  ['Varrock',3210,3448,0], ['Lumbridge',3188,3220,0], ['Falador',3000,3360,0],
+  ['East Ardougne',2624,3300,0], ['Al Kharid',3290,3185,0], ['Canifis',3493,3488,0],
+  ['Rellekka',2658,3677,0], ['Kourend Castle',1628,3673,0], ['Civitas illa Fortis',1725,3128,0],
+  ['Menaphos',3200,2745,0], ['Tree Gnome Stronghold',2440,3460,0], ['Prifddinas',3263,6083,0],
+  ['Keldagrim',2879,10176,0], ['Dorgesh-Kaan',2723,5314,0], ['Zanaris',2430,4428,0],
+  ['Draynor Village',3103,3265,1], ['Edgeville',3080,3492,1], ['Port Sarim',3029,3221,1],
+  ['Burthorpe',2870,3544,1], ['Taverley',2910,3451,1], ['West Ardougne',2500,3305,1],
+  ['Yanille',2577,3090,1], ["Seers’ Village",2710,3485,1], ['Catherby',2814,3443,1],
+  ['Tree Gnome Village',2520,3167,1], ['Brimhaven',2760,3195,1], ['Shilo Village',2849,2972,1],
+  ['Port Phasmatys',3679,3486,1], ['Darkmeyer',3597,3360,1], ['Meiyerditch',3615,3250,1],
+  ['Nardah',3427,2911,1], ['Pollnivneach',3358,2974,1], ['Sophanem',3297,2783,1],
+  ['Lletya',2338,3171,1], ['Neitiznot',2331,3802,1], ['Jatizso',2405,3805,1],
+  ['Lunar Isle',2117,3903,1], ['Hosidius',1762,3598,1], ['Port Piscarilius',1803,3752,1],
+  ['Shayzien',1517,3592,1], ['Lovakengj',1505,3801,1], ['Arceuus',1700,3800,1],
+  ['Aldarin',1391,2935,1], ['Cam Torum',1453,9565,1], ['Tal Teklan',1223,3111,1],
+  ['Ferox Enclave',3137,3623,1], ['Weiss',2870,3940,1],
+  ['Grand Exchange',3165,3490,2], ['Musa Point',2904,3162,2], ['Tai Bwo Wannai',2795,3065,2],
+  ['Port Khazard',2653,3159,2], ['Corsair Cove',2573,2856,2], ['Entrana',2840,3358,2],
+  ["Mort’ton",3487,3288,2], ['Burgh de Rott',3502,3220,2], ['Marim',2765,2786,2],
+  ['Miscellania',2560,3870,2], ['Etceteria',2604,3873,2], ['Kastori',1373,3042,2],
+  ['Sunset Coast',1530,2983,2], ['Outer Fortis',1704,3065,2], ['Piscatoris',2332,3683,2],
+];
+const categories = {town:'Towns', quest:'Quest', building:'Building', transport:'Transport', teleport:'Teleport', other:'Other'};
+const filterKey = 'osrs-route-map.hidden-landmark-categories.v1';
+const enabled = new Set(Object.keys(categories));
+try {
+  const hidden = JSON.parse(localStorage.getItem(filterKey));
+  if (Array.isArray(hidden)) hidden.forEach(k => { if (typeof k === 'string') enabled.delete(k); });
+} catch { /* Storage is optional; the default is to show all categories. */ }
+function saveLandmarkFilters() {
+  try { localStorage.setItem(filterKey,JSON.stringify(Object.keys(categories).filter(k=>!enabled.has(k)))); }
+  catch { /* Keep filtering in memory if storage is unavailable. */ }
+}
+const searchText = text => text.toLowerCase().replace(/['’‘]/g,"'");
+const labelKey = text => searchText(text).replace(/\s+/g,' ');
+const fallbackLabelRows = cityLabels.map(([name,x,y,tier])=>[name,x,y,0,2-tier,null]);
+let gameLabelRows = [], placeLabelRows = fallbackLabelRows;
+async function loadPlaceLabels() {
+  try {
+    const response=await fetch(new URL('../world-labels.json',api));
+    if (!response.ok) return;
+    const {labels}=await response.json();
+    if (!Array.isArray(labels)) return;
+    gameLabelRows=labels.filter(row=>Array.isArray(row)&&row.length===6&&typeof row[0]==='string'&&
+      point(row.slice(1,4))&&[0,1,2].includes(row[4])&&Number.isInteger(row[5])&&row[5]>=0&&row[5]<=0xffffff);
+    if (!gameLabelRows.length) return;
+    const named=new Set(gameLabelRows.filter(row=>row[3]===0).map(row=>labelKey(row[0])));
+    placeLabelRows=[...gameLabelRows,...fallbackLabelRows.filter(row=>!named.has(labelKey(row[0])))].sort((a,b)=>b[4]-a[4]);
+    repaint();
+  } catch { /* The built-in city list works without cache-derived data. */ }
+}
+let width = 0, height = 0, frame = 0, pick = null, pointer = null;
+let markers = [], matches = [], markerLimit = 45, markerState = 'loading', selected = null, hits = [];
+let route = null, pendingRoute = null, routeRevision = 0;
+let playerPoint = null, savedPoint = null, routeWhenLocated = false;
+let agentPin = null;
+const heatmapColors = ['#8457b5','#c75fa5','#f69264','#ffdf81'];
+let heatmap = null, heatmapQuery = null, pendingHeatmap = null, heatmapDelay = 0, heatmapPoll = 0;
+const images = new Map(), collision = new Map();
+const bound = (x, min, max) => Math.min(max, Math.max(min, x));
+const screen = (x, y) => [width / 2 + (x - view.x) * view.scale, height / 2 - (y - view.y) * view.scale];
+const world = (x, y) => [view.x + (x - width / 2) / view.scale, view.y - (y - height / 2) / view.scale];
+const tilePoint = (x, y) => [...world(x, y).map(Math.floor), view.z];
+const coord = p => `${p[0]}, ${p[1]} · plane ${p[2]}`;
+const key = p => p.join(',');
+const centerPoint = p => screen(p[0] + .5, p[1] + .5);
+const same = (a,b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const point = p => Array.isArray(p) && p.length === 3 && p.every(Number.isSafeInteger) && p[0] >= 0 && p[0] < 16384 && p[1] >= 0 && p[1] < 16384 && p[2] >= 0 && p[2] <= 3;
+const endpoint = name => ['x','y','z'].map(axis => $(`${name}-${axis}`));
+function getEndpoint(name) {
+  if (name === 'start' && !$('manual-start').open) return playerPoint ?? savedPoint;
+  const fields = endpoint(name);
+  if (fields.some(el => el.value === '' || !el.validity.valid)) return null;
+  const p = fields.map(el => Number(el.value));
+  return point(p) ? p : null;
+}
+function setEndpoint(name, p) {
+  if (!point(p)) return;
+  endpoint(name).forEach((el,i) => { el.value = p[i]; });
+  invalidateRoute();
+}
+function status(text, error = false) {
+  $('route-status').textContent = text;
+  $('route-status').classList.toggle('error', error);
+}
+function invalidateRoute() {
+  routeWhenLocated = false;
+  routeRevision++;
+  pendingRoute?.abort();
+  pendingRoute = null;
+  route = null;
+  $('find-route').disabled = false;
+  $('route-result').hidden = true;
+  status($('manual-start').open ? 'Set your manual start and destination.' : 'Choose a destination.');
+  repaint();
+}
+function setPick(name) {
+  pick = name;
+  for (const id of ['start','end']) $(`pick-${id}`).setAttribute('aria-pressed', String(id === name));
+  canvas.classList.toggle('picking', Boolean(name));
+  $('hint').classList.toggle('active', Boolean(name));
+  $('hint').textContent = name ? `Pick the ${name} tile · Esc cancels` : 'Drag to pan · Scroll or pinch to zoom';
+  if (name) {
+    const box = canvas.getBoundingClientRect();
+    if (box.top < 0 || box.top + box.height / 2 >= innerHeight) canvas.scrollIntoView({block:'center'});
+    canvas.focus({preventScroll:true});
+  }
+  repaint();
+}
+function setView(p, scale = view.scale) {
+  view.x = p[0] + .5;
+  view.y = p[1] + .5;
+  view.scale = bound(scale, .25, 32);
+  view.z = p[2];
+  $('plane').value = view.z;
+  pointer = null;
+  repaintView();
+}
+if (window.parent !== window) window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== location.origin) return;
+  const data = event.data;
+  const hasFields = (value, a, b) => value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === 2 && Object.hasOwn(value, a) && Object.hasOwn(value, b);
+  if (!hasFields(data, 'type', 'pin') || data.type !== 'osrs-dashboard:set-agent-pin' ||
+      !hasFields(data.pin, 'label', 'point')) return;
+  const { label: rawLabel, point: tile } = data.pin;
+  if (typeof rawLabel !== 'string' || rawLabel.length > 120 ||
+      /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(rawLabel) ||
+      !point(tile) || Object.keys(tile).length !== 3) return;
+  const label = rawLabel.trim();
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(label)) return;
+  agentPin = { label, tile };
+  $('agent-pin-status').textContent = `Quill pin: ${label} · ${coord(tile)}`;
+  setView(tile);
+});
+async function request(path, query, signal) {
+  const url = new URL(path, api);
+  if (query) url.search = new URLSearchParams(query);
+  const res = await fetch(url, {signal});
+  let payload;
+  try { payload = await res.json(); } catch { throw new Error(`Could not read the ${path} response (HTTP ${res.status}).`); }
+  if (!res.ok) throw new Error(payload?.error || `${path} request failed (HTTP ${res.status}).`);
+  return payload;
+}
+function heatmapBounds() {
+  if (!width || !height) return null;
+  const [left,bottom] = world(0,height), [right,top] = world(width,0);
+  const west = Math.max(0,Math.floor(left)), east = Math.min(16383,Math.ceil(right)-1);
+  const south = Math.max(0,Math.floor(bottom)), north = Math.min(16383,Math.ceil(top)-1);
+  if (west > east || south > north) return null;
+  return {z:view.z,hours:Number($('heatmap-hours').value),west,east,south,north};
+}
+function heatmapStatus(text) {
+  if ($('heatmap-status').textContent !== text) $('heatmap-status').textContent = text;
+}
+function cancelHeatmap() {
+  clearTimeout(heatmapDelay);
+  heatmapDelay = 0;
+  pendingHeatmap?.abort();
+  pendingHeatmap = null;
+}
+function queueHeatmap() {
+  if (!$('heatmap-toggle').checked) return;
+  const query = heatmapBounds();
+  if (JSON.stringify(query) === JSON.stringify(heatmapQuery)) return;
+  cancelHeatmap();
+  if (!query || heatmapQuery?.z !== query.z || heatmapQuery?.hours !== query.hours) heatmap = null;
+  heatmapQuery = query;
+  if (query) {
+    heatmapStatus('Loading samples…');
+    heatmapDelay = setTimeout(() => { heatmapDelay = 0; refreshHeatmap(); }, 200);
+  } else heatmapStatus('No samples in this view.');
+}
+async function refreshHeatmap() {
+  if (!$('heatmap-toggle').checked || !heatmapQuery || heatmapDelay) return;
+  pendingHeatmap?.abort();
+  const controller = new AbortController();
+  pendingHeatmap = controller;
+  try {
+    const data = await request('heatmap',heatmapQuery,controller.signal);
+    if (pendingHeatmap !== controller) return;
+    if (!Array.isArray(data?.cells) || !Number.isSafeInteger(data.cell_size) || data.cell_size < 1 || data.cell_size > 16384 ||
+        !Number.isSafeInteger(data.samples) || data.samples < 0 || !data.cells.every(c => c && point([c.x,c.y,0]) && Number.isSafeInteger(c.count) && c.count > 0)) {
+      throw new Error('Invalid heatmap response.');
+    }
+    const peak = data.cells.reduce((max,c) => Math.max(max,c.count),1);
+    heatmap = {data,peak};
+    heatmapStatus(data.samples ? `${data.samples.toLocaleString()} ${data.samples === 1 ? 'sample' : 'samples'} in view` : 'No samples in this view.');
+  } catch {
+    if (pendingHeatmap !== controller) return;
+    heatmap = null;
+    heatmapStatus('Activity heatmap is unavailable on this map.');
+  } finally {
+    if (pendingHeatmap === controller) {
+      pendingHeatmap = null;
+      repaint();
+    }
+  }
+}
+$('heatmap-toggle').addEventListener('change',()=>{
+  const shown = $('heatmap-toggle').checked;
+  $('heatmap-range').hidden = $('heatmap-legend').hidden = !shown;
+  if (shown) {
+    heatmapStatus('No samples in this view.');
+    queueHeatmap();
+    heatmapPoll = setInterval(refreshHeatmap,30000);
+  } else {
+    cancelHeatmap();
+    clearInterval(heatmapPoll);
+    heatmap = heatmapQuery = null;
+  }
+  repaint();
+});
+$('heatmap-hours').addEventListener('change',repaintView);
+async function pollLocation() {
+  let data;
+  try {
+    const res = await fetch(new URL('location', api), {cache:'no-store', signal:AbortSignal.timeout(10000)});
+    if (res.ok) data = await res.json();
+  } catch { /* Treat a failed poll as unavailable and retry on the next tick. */ }
+  playerPoint = data?.status === 'live' && point(data.point) ? data.point : null;
+  savedPoint = data?.status === 'stale' && point(data.point) ? data.point : null;
+  const updated = data?.updated_at ? new Date(data.updated_at) : null;
+  const seen = updated && Number.isFinite(updated.getTime()) ? ` at ${updated.toLocaleTimeString()}` : '';
+  const text = playerPoint ? `From your character · ${coord(playerPoint)}`
+    : savedPoint ? `Last saved · ${coord(savedPoint)}${seen} · not live`
+    : data?.status === 'stale' ? 'Waiting for a fresh character location.'
+    : data?.status === 'instanced' ? 'Your character is in an instance; use a manual start if needed.'
+    : 'Waiting for your character’s location from RuneLite.';
+  $('location-status').dataset.state = playerPoint ? 'live' : data?.status || 'unavailable';
+  if ($('location-status').textContent !== text) {
+    $('location-status').textContent = text;
+    repaint();
+  }
+  if (routeWhenLocated && getEndpoint('start')) findRoute();
+}
+function repaint() {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+}
+function repaintView() {
+  queueHeatmap();
+  repaint();
+}
+function sizeMap() {
+  const box = canvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = box.width; height = box.height;
+  const backingWidth = Math.round(width * dpr), backingHeight = Math.round(height * dpr);
+  if (canvas.width !== backingWidth) canvas.width = backingWidth;
+  if (canvas.height !== backingHeight) canvas.height = backingHeight;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  repaintView();
+}
+// RSMap z5 is the native cache render (4 px/game tile). File rows go south;
+// game Y goes north. The northern edge of row y is north - y * size.
+function* terrainCells(left,bottom,right,top,size) {
+  const [west,,,north] = terrainBounds;
+  for (let y = Math.floor((north-top)/size); y < Math.ceil((north-bottom)/size); y++) {
+    for (let x = Math.floor((left-west)/size); x < Math.ceil((right-west)/size); x++) {
+      yield [x,y,west+x*size,north-y*size];
+    }
+  }
+}
+const terrainProbe = document.createElement('canvas');
+terrainProbe.width = terrainProbe.height = 256;
+const probeCtx = terrainProbe.getContext('2d',{willReadFrequently:true});
+function raster(x, y, z, zoom) {
+  const url = `${terrain}${z}/${zoom}/${x}/${y}.png`;
+  if (images.has(url)) return images.get(url);
+  if (images.size >= 300) {
+    for (const [k,v] of images) if (v.state !== 'loading') { images.delete(k); break; }
+  }
+  const entry = {state:'loading', img:new Image()};
+  images.set(url, entry);
+  const timeout = setTimeout(() => { entry.state = 'missing'; repaint(); }, 6000);
+  const finish = state => { clearTimeout(timeout); entry.state = state; repaint(); };
+  entry.img.onload = () => {
+    // The full-image pyramid includes opaque black tiles outside mapped areas.
+    probeCtx.clearRect(0,0,256,256);
+    probeCtx.drawImage(entry.img,0,0);
+    const data = probeCtx.getImageData(0,0,256,256).data;
+    for (let i=0; i<data.length; i+=4) if (data[i] || data[i+1] || data[i+2]) return finish('ok');
+    finish('missing');
+  };
+  entry.img.onerror = () => finish('missing');
+  entry.img.crossOrigin = 'anonymous';
+  entry.img.referrerPolicy = 'no-referrer';
+  entry.img.src = url;
+  return entry;
+}
+let collisionQueue = [], collisionActive = 0;
+function pumpCollision() {
+  while (collisionActive < 6 && collisionQueue.length) {
+    const [x,y,z,entry] = collisionQueue.shift();
+    if (entry.state !== 'queued') continue;
+    entry.state = 'loading';
+    collisionActive++;
+    request('tiles', {x,y,z}).then(data => {
+      if (!Array.isArray(data?.rows) || data.rows.length !== 64 || !data.rows.every(row => typeof row === 'string' && /^[.#]{64}$/.test(row))) {
+        entry.state = 'missing';
+        return;
+      }
+      const img = document.createElement('canvas');
+      img.width = img.height = 64;
+      const tileCtx = img.getContext('2d'), pixels = tileCtx.createImageData(64,64);
+      const open = [85,104,75,255], blocked = [34,48,44,255];
+      data.rows.forEach((row, y) => {
+        for (let x = 0; x < 64; x++) pixels.data.set(row[x] === '.' ? open : blocked, 4*((63-y)*64+x));
+      });
+      tileCtx.putImageData(pixels,0,0);
+      entry.state = 'ok'; entry.img = img;
+    }).catch(() => { entry.state = 'missing'; }).finally(() => { collisionActive--; repaint(); });
+  }
+}
+function collisionTile(x,y,z) {
+  const id = `${x},${y},${z}`;
+  if (!collision.has(id)) {
+    if (collision.size >= 400) for (const [k,v] of collision) if (v.state === 'ok' || v.state === 'missing') { collision.delete(k); break; }
+    collision.set(id,{state:'queued'});
+  }
+  const entry = collision.get(id);
+  if (entry.state === 'queued') collisionQueue.push([x,y,z,entry]);
+  return entry;
+}
+function grid(step, bounds, color) {
+  const [left,bottom,right,top] = bounds;
+  ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = Math.ceil(left/step)*step; x <= right; x += step) {
+    const [sx] = screen(x, 0); ctx.moveTo(sx,0); ctx.lineTo(sx,height);
+  }
+  for (let y = Math.ceil(bottom/step)*step; y <= top; y += step) {
+    const [,sy] = screen(0,y); ctx.moveTo(0,sy); ctx.lineTo(width,sy);
+  }
+  ctx.stroke();
+}
+function baseMap() {
+  const [left,bottom] = world(0,height), [right,top] = world(width,0);
+  const visible = [left,bottom,right,top];
+  const useTerrain = $('layer').value === 'terrain';
+  const zoom = bound(Math.round(Math.log2(view.scale))+3, 0, 6), size = 2048 / (2 ** zoom);
+  const rasterStates = new Map();
+  const imagery = {ok:0,loading:0};
+  const local = {ok:0,loading:0,missing:0};
+  collisionQueue = [];
+  ctx.fillStyle = mapInk.ground; ctx.fillRect(0,0,width,height);
+  ctx.imageSmoothingEnabled = false;
+  if (useTerrain) {
+    const [west,south,east,north] = terrainBounds;
+    const clip = [Math.max(left,west),Math.max(bottom,south),Math.min(right,east),Math.min(top,north)];
+    if (clip[0] < clip[2] && clip[1] < clip[3]) for (const [x,y,wx,wy] of terrainCells(...clip,size)) {
+      const t = raster(x,y,view.z,zoom);
+      rasterStates.set(`${x},${y}`, t.state);
+      if (t.state === 'ok') {
+        const [sx,sy] = screen(wx,wy);
+        ctx.drawImage(t.img,sx,sy,size*view.scale,size*view.scale);
+        imagery.ok++;
+      } else if (t.state === 'loading') imagery.loading++;
+    }
+  }
+  const localSize = 64;
+  const nx = Math.ceil(right/localSize)-Math.floor(left/localSize), ny = Math.ceil(top/localSize)-Math.floor(bottom/localSize);
+  const allowLocal = nx*ny <= 320;
+  if (allowLocal) {
+    for (let y = Math.max(0,Math.floor(bottom/64)); y < Math.min(256,Math.ceil(top/64)); y++) {
+      for (let x = Math.max(0,Math.floor(left/64)); x < Math.min(256,Math.ceil(right/64)); x++) {
+        const missing = [];
+        if (useTerrain) {
+          for (const [rx,ry,wx,wy] of terrainCells(Math.max(left,x*64),Math.max(bottom,y*64),Math.min(right,(x+1)*64),Math.min(top,(y+1)*64),size)) {
+            const state = rasterStates.get(`${rx},${ry}`);
+            if (!state || state === 'missing') missing.push([wx,wy]);
+          }
+          if (!missing.length) continue;
+        }
+        const tile = collisionTile(x,y,view.z);
+        if (tile.state === 'ok') {
+          const [sx,sy] = screen(x*64,(y+1)*64);
+          const partial = useTerrain && size < localSize;
+          if (partial) {
+            ctx.save();
+            ctx.beginPath();
+            for (const cell of missing) {
+              const [qx,qy] = screen(...cell);
+              ctx.rect(qx,qy,size*view.scale,size*view.scale);
+            }
+            ctx.clip();
+          }
+          ctx.drawImage(tile.img,sx,sy,64*view.scale,64*view.scale);
+          if (partial) ctx.restore();
+          local.ok++;
+        } else if (tile.state === 'missing') local.missing++;
+        else local.loading++;
+      }
+    }
+  }
+  collisionQueue.sort((a,b) => Math.hypot(a[0]*64+32-view.x,a[1]*64+32-view.y)-Math.hypot(b[0]*64+32-view.x,b[1]*64+32-view.y));
+  pumpCollision();
+  grid(view.scale < .8 ? 256 : 64,visible,'rgba(226,223,199,.16)');
+  if (view.scale >= 10) grid(1,visible,'rgba(226,223,199,.12)');
+  $('source-status').textContent = imagery.ok ? (local.ok ? 'OSRS terrain + collision' : 'OSRS terrain')
+    : local.ok ? 'Collision · green walkable / dark blocked or unmapped'
+    : imagery.loading ? 'Loading OSRS terrain…' : local.loading ? 'Loading collision…'
+    : allowLocal ? 'No map data here' : 'Zoom in for collision tiles';
+}
+function line(a,b) { ctx.moveTo(...centerPoint(a)); ctx.lineTo(...centerPoint(b)); }
+function drawRoute() {
+  if (!route) return;
+  const {points,segments,jumps} = route;
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i=1;i<points.length;i++) {
+    const a=points[i-1], b=points[i];
+    if (a[2] === view.z && b[2] === view.z && !jumps.has(`${key(a)}>${key(b)}`)) line(a,b);
+  }
+  ctx.strokeStyle = mapInk.outline; ctx.lineWidth = 7; ctx.stroke();
+  ctx.strokeStyle = mapInk.walk; ctx.lineWidth = 3.5; ctx.stroke();
+  ctx.setLineDash([6,5]); ctx.beginPath();
+  for (const s of segments) if (s.from[2] === view.z && s.to[2] === view.z) line(s.from,s.to);
+  ctx.lineWidth = 5; ctx.strokeStyle = mapInk.outline; ctx.stroke();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = mapInk.jump; ctx.stroke();
+  ctx.setLineDash([]);
+  for (const s of segments) {
+    for (const p of [s.from,s.to]) if (p[2] === view.z) {
+      const [x,y] = centerPoint(p);
+      ctx.fillStyle = mapInk.jump; ctx.strokeStyle = mapInk.outline;
+      ctx.fillRect(x-4,y-4,8,8); ctx.strokeRect(x-4,y-4,8,8);
+    }
+  }
+  ctx.restore();
+}
+function drawMarkers() {
+  hits = [];
+  if ($(route ? 'show-route-icons' : 'show-map-icons').checked) {
+    const cells = new Set();
+    for (const m of matches) {
+      if (m.z !== view.z || m === selected) continue;
+      const [x,y] = centerPoint([m.x,m.y,m.z]);
+      if (x < -8 || x > width+8 || y < -8 || y > height+8) continue;
+      if (view.scale < 4) {
+        const cell = `${Math.floor(x/11)},${Math.floor(y/11)}`;
+        if (cells.has(cell)) continue;
+        cells.add(cell);
+      }
+      drawMarker(m,x,y,false);
+    }
+  }
+  if (selected && selected.z === view.z && matches.includes(selected)) {
+    drawMarker(selected,...centerPoint([selected.x,selected.y,selected.z]),true);
+  }
+}
+function drawMarker(m,x,y,focused) {
+  hits.push({m,x,y});
+  ctx.beginPath(); ctx.arc(x,y,focused ? 7 : 4.5,0,Math.PI*2);
+  ctx.fillStyle=colors[m.group]; ctx.fill(); ctx.lineWidth=focused?3:2;
+  ctx.strokeStyle=focused?mapInk.text:mapInk.outline; ctx.stroke();
+}
+function drawEndpoint(p,name,color) {
+  if (!p || p[2] !== view.z) return;
+  const [x,y]=centerPoint(p);
+  ctx.strokeStyle=mapInk.outline; ctx.lineWidth=2; ctx.fillStyle=color;
+  ctx.beginPath(); ctx.arc(x,y-12,9,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x,y-3); ctx.lineTo(x,y+3); ctx.stroke();
+  ctx.fillStyle=mapInk.outline; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+  ctx.fillText(name,x,y-8); ctx.textAlign='start';
+}
+function drawPlayer() {
+  if (!playerPoint || playerPoint[2] !== view.z) return;
+  const [x,y] = centerPoint(playerPoint);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x,y,22,0,Math.PI*2);
+  ctx.fillStyle = 'rgba(92,233,255,.25)'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#5ce9ff'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x,y,13,0,Math.PI*2);
+  ctx.fillStyle = '#5ce9ff'; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#10212b'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x,y,4.5,0,Math.PI*2);
+  ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.restore();
+}
+function drawAgentPin() {
+  if (!agentPin || agentPin.tile[2] !== view.z) return;
+  const [x,y] = centerPoint(agentPin.tile);
+  if (x < 0 || x > width || y < 0 || y > height || width < 24) return;
+  const controlsBottom = document.querySelector('.map-controls').getBoundingClientRect().bottom - canvas.getBoundingClientRect().top;
+  // Open the pin downward when a wrapped toolbar would cover its label above the tile.
+  const direction = y-59 >= controlsBottom ? -1 : 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x,y); ctx.lineTo(x-15,y+direction*20); ctx.lineTo(x,y+direction*35); ctx.lineTo(x+15,y+direction*20);
+  ctx.closePath();
+  ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#241835';
+  ctx.fillStyle = '#c8a9ff'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x,y+direction*20,4,0,Math.PI*2); ctx.fillStyle = '#241835'; ctx.fill();
+  ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const maxTextWidth = width - 22;
+  let text = agentPin.label;
+  if (ctx.measureText(text).width > maxTextWidth) {
+    const characters = [...text];
+    do { characters.pop(); text = `${characters.join('')}…`; }
+    while (characters.length && ctx.measureText(text).width > maxTextWidth);
+  }
+  const half = Math.min(maxTextWidth,ctx.measureText(text).width)/2 + 7;
+  const textX = bound(x,half+3,width-half-3), textY = bound(y+direction*49,11,height-11);
+  ctx.beginPath(); ctx.roundRect(textX-half,textY-10,half*2,20,5);
+  ctx.fill(); ctx.strokeStyle = '#c8a9ff'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillText(text,textX,textY,maxTextWidth);
+  ctx.restore();
+}
+function drawHeatmap() {
+  if (!heatmap) return;
+  const {data,peak} = heatmap, side = data.cell_size * view.scale;
+  ctx.save();
+  ctx.globalAlpha = .67;
+  for (const {x,y,count} of data.cells) {
+    // API cells start at their lower-left tile; the canvas starts at the top-left.
+    const [sx,sy] = screen(x,y+data.cell_size);
+    if (sx+side <= 0 || sy+side <= 0 || sx >= width || sy >= height) continue;
+    const level = peak === 1 ? 0 : Math.round(Math.log(count)/Math.log(peak)*(heatmapColors.length-1));
+    ctx.fillStyle = heatmapColors[level];
+    const left = Math.round(sx), top = Math.round(sy);
+    ctx.fillRect(left,top,Math.round(sx+side)-left,Math.round(sy+side)-top);
+  }
+  ctx.restore();
+}
+function drawPlaceLabels() {
+  if (!$('show-city-names').checked) return;
+  const taken=[];
+  ctx.save();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.strokeStyle='#141719'; ctx.lineJoin='round';
+  for (const [name,x,y,z,importance,color] of placeLabelRows) {
+    if (z !== view.z || view.scale < [1.35,.55,0][importance]) continue;
+    const [sx,sy]=screen(x,y);
+    if (sx<0 || sy<0 || sx>width || sy>height) continue;
+    const size=importance===2?(view.scale<.5?14:17):importance===1?14:12;
+    const lines=name.split('\n'), spacing=size+1;
+    ctx.font=`${importance?'bold':'600'} ${size}px Georgia, serif`;
+    const half=Math.max(...lines.map(line=>ctx.measureText(line).width))/2+6, tall=lines.length*spacing/2+4;
+    const box=[sx-half,sy-tall,sx+half,sy+tall];
+    if (box[0]<0 || box[1]<0 || box[2]>width || box[3]>height ||
+        taken.some(b=>box[0]<b[2]&&box[2]>b[0]&&box[1]<b[3]&&box[3]>b[1])) continue;
+    taken.push(box);
+    ctx.lineWidth=importance===2?4:3;
+    // Keep the cache color families but brighten ocean text against dark tiles.
+    ctx.fillStyle=color===1958112?'#82c8da':color===16776960?'#fff08c':importance===2?'#ffe1a0':'#f1e7cf';
+    lines.forEach((line,i)=>{const y=sy+(i-(lines.length-1)/2)*spacing;ctx.strokeText(line,sx,y);ctx.fillText(line,sx,y);});
+  }
+  ctx.restore();
+}
+function draw() {
+  if (!width || !height) return;
+  baseMap(); drawHeatmap(); drawPlaceLabels(); drawRoute(); drawMarkers();
+  if ($('manual-start').open) drawEndpoint(getEndpoint('start'),'A',mapInk.start);
+  drawEndpoint(getEndpoint('end'),'B',mapInk.end);
+  drawPlayer();
+  drawAgentPin();
+  if (pick) {
+    const target = pointer || [width/2,height/2], p = tilePoint(...target), [x,y] = screen(p[0],p[1]+1);
+    ctx.strokeStyle = mapInk.walk; ctx.lineWidth = 2;
+    const side = Math.max(view.scale,6);
+    ctx.strokeRect(x+(view.scale-side)/2,y+(view.scale-side)/2,side,side);
+  }
+  const p = tilePoint(...(pointer || [width/2,height/2]));
+  $('coordinates').textContent = `${pointer ? 'Tile' : 'Center'} ${coord(p)} · ${view.scale.toFixed(2)} px/tile`;
+}
+function focusMarker(m, recenter) {
+  selected = m;
+  $('selection').hidden = !m;
+  const wikiLink = $('quest-wiki');
+  wikiLink.hidden = m?.group !== 'quest';
+  if (wikiLink.hidden) wikiLink.removeAttribute('href');
+  else {
+    // The standalone map server has no reader; the dashboard serves it on 8765.
+    const readerOrigin = location.port === '8766' ? 'http://127.0.0.1:8765' : '';
+    wikiLink.href = `${readerOrigin}/wiki?title=${encodeURIComponent(m.name.toWellFormed())}`;
+  }
+  if (m) {
+    $('selection-name').textContent = m.name;
+    $('selection-coords').textContent = `${m.category} · ${coord([m.x,m.y,m.z])}`;
+    if (recenter) setView([m.x,m.y,m.z],Math.max(view.scale,3));
+  }
+  $('marker-list').querySelectorAll('button').forEach(button => button.setAttribute('aria-current',String(matches[Number(button.dataset.index)] === m)));
+  repaint();
+}
+function navigateToMarker(m,recenter) {
+  focusMarker(m,recenter);
+  if (!m) return;
+  setEndpoint('end',[m.x,m.y,m.z]);
+  findRoute(true);
+}
+function filterMarkers(reset = true) {
+  if (reset) markerLimit = 45;
+  const q = searchText($('search').value.trim());
+  const words = q.split(/\s+/).filter(Boolean);
+  matches = markers.filter(m => enabled.has(m.group) && words.every(w => m.search.includes(w)));
+  if (q) {
+    const rank = m => m.searchName === q ? 0 : m.group === 'town' && m.searchName.startsWith(q) ? 1 : m.searchName.startsWith(q) ? 2 : 3;
+    matches.sort((a,b)=>rank(a)-rank(b));
+  }
+  if (selected && !matches.includes(selected)) focusMarker(null, false);
+  const list = $('marker-list'), fragment = document.createDocumentFragment();
+  matches.slice(0,markerLimit).forEach((m, i) => {
+    const li = document.createElement('li'), button = document.createElement('button');
+    button.type = 'button'; button.dataset.index = i; button.setAttribute('aria-current',String(selected === m));
+    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.setProperty('--marker',colors[m.group]);
+    const label = document.createElement('span'), small = document.createElement('small');
+    label.textContent = m.name; small.textContent = `${m.category} · ${coord([m.x,m.y,m.z])}`;
+    label.append(small); button.append(dot,label); li.append(button); fragment.append(li);
+  });
+  list.replaceChildren(fragment);
+  $('more-markers').hidden = matches.length <= markerLimit;
+  $('marker-status').textContent = markerState === 'loading' ? 'Loading markers…' : markerState === 'error' ? 'Marker data could not be loaded.'
+    : matches.length ? `${matches.length.toLocaleString()} matching · search spans all planes` : 'No matching markers.';
+  repaint();
+}
+function fitRoute() {
+  if (!route) return;
+  const plane = route.points.some(p=>p[2] === view.z) ? view.z : (route.points[0]?.[2] ?? view.z);
+  let x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity;
+  for (const [x,y,z] of route.points.concat(route.segments.flatMap(s=>[s.from,s.to]))) {
+    if (z !== plane) continue;
+    x0=Math.min(x,x0); x1=Math.max(x,x1); y0=Math.min(y,y0); y1=Math.max(y,y1);
+  }
+  if (x0 === Infinity) return;
+  const scale = Math.min((width-76)/Math.max(x1-x0,12),(height-90)/Math.max(y1-y0,12),9);
+  setView([(x0+x1)/2,(y0+y1)/2,plane],scale);
+}
+function showRoute(data,start,end,usedSavedLocation) {
+  const segments = Array.isArray(data.segments) ? data.segments.filter(s=>point(s?.from) && point(s?.to)) : [];
+  route = {points:data.points,segments,jumps:new Set(segments.flatMap(s=>[`${key(s.from)}>${key(s.to)}`,`${key(s.to)}>${key(s.from)}`]))};
+  $('show-route-icons').checked = false;
+  const walking = Number.isFinite(data.walking_tiles) ? `${data.walking_tiles.toLocaleString()} walking tiles` : 'Walking distance unavailable';
+  const paid=Number.isSafeInteger(data.fare_gp) && data.fare_gp > 0;
+  const shortfall=data.fare_shortfall_gp;
+  $('distance').textContent = paid ? `${walking} · ${data.fare_gp.toLocaleString()} gp fare` : walking;
+  const warning=$('fare-warning');
+  warning.textContent = !paid || shortfall === 0 ? '' : Number.isSafeInteger(shortfall) && shortfall > 0
+    ? `Bring ${shortfall.toLocaleString()} more gp for this route.`
+    : `Bring ${data.fare_gp.toLocaleString()} gp for this route. Carried coins couldn’t be verified.`;
+  warning.hidden = !warning.textContent;
+  const list = $('segments'); list.replaceChildren(); list.hidden = !segments.length;
+  segments.forEach(s => {
+    const li = document.createElement('li'), btn = document.createElement('button'), detail = document.createElement('small');
+    btn.type='button'; btn.textContent = s.label || 'Transport'; detail.textContent = `${coord(s.from)} → ${coord(s.to)}`;
+    btn.title='Center on departure tile'; btn.append(detail); btn.addEventListener('click',()=>setView(s.from,Math.max(3,view.scale)));
+    li.append(btn); list.append(li);
+  });
+  $('route-result').hidden = false;
+  const planes = [...new Set([start[2],...data.points.map(p=>p[2]),...segments.flatMap(s=>[s.from[2],s.to[2]]),end[2]])].sort();
+  const resolvedStart = data.points[0], resolvedEnd = data.points.at(-1);
+  const adjustments = [!same(resolvedStart,start) && `Start adjusted to ${coord(resolvedStart)}.`, !same(resolvedEnd,end) && `End adjusted to ${coord(resolvedEnd)}.`].filter(Boolean);
+  status([planes.length > 1 ? `Route uses planes ${planes.join(', ')}. Switch map plane to view each leg.` : 'Route found.',
+    usedSavedLocation ? 'Starts from your last saved location, not a live position.' : '', ...adjustments].filter(Boolean).join(' '));
+  view.z = start[2];
+  fitRoute();
+}
+async function findRoute(waitForLocation = false) {
+  const start = getEndpoint('start'), end = getEndpoint('end');
+  const manual = $('manual-start').open;
+  if (!end) return status('Choose a destination.',true);
+  if (!start) {
+    routeWhenLocated = waitForLocation && !manual;
+    return status(manual ? 'Enter a valid manual start.' : 'Destination set. Waiting for a usable location. You can set a different start.',true);
+  }
+  const usedSavedLocation = !manual && !playerPoint && Boolean(savedPoint);
+  invalidateRoute(); setPick(null);
+  const revision = routeRevision, controller = new AbortController(); pendingRoute = controller;
+  const params = {start:key(start),end:key(end),transport:$('transport').checked?'1':'0'};
+
+  $('find-route').disabled = true; status('Finding route…');
+  try {
+    const data = await request('route',params,controller.signal);
+    if (revision !== routeRevision) return;
+    if (data?.error) throw new Error(data.error);
+    if (!Array.isArray(data?.points) || !data.points.every(point) || !data.points.length) throw new Error('No route returned for these endpoints.');
+    showRoute(data,start,end,usedSavedLocation);
+  } catch (error) {
+    if (revision === routeRevision) status(error.message || 'Could not find a route.',true);
+  } finally {
+    if (revision === routeRevision) { $('find-route').disabled = false; pendingRoute = null; }
+  }
+}
+$('route-form').addEventListener('submit',e=>{ e.preventDefault(); findRoute(); });
+$('route-form').addEventListener('input',invalidateRoute);
+$('manual-start').addEventListener('toggle',()=>{
+  const open=$('manual-start').open;
+  $('manual-start-fields').disabled=!open;
+  $('marker-start').hidden=!open;
+  if (!open && pick==='start') setPick(null);
+  invalidateRoute();
+});
+$('swap').addEventListener('click',()=>{
+  const a=endpoint('start'), b=endpoint('end');
+  a.forEach((el,i)=>{ [el.value,b[i].value] = [b[i].value,el.value]; });
+  invalidateRoute();
+});
+for (const name of ['start','end']) {
+  $(`pick-${name}`).addEventListener('click',()=>setPick(pick === name ? null : name));
+}
+$('marker-start').addEventListener('click',()=>{
+  if (selected) { setEndpoint('start',[selected.x,selected.y,selected.z]); setPick(null); }
+});
+$('fit-route').addEventListener('click',fitRoute);
+$('show-map-icons').addEventListener('change',repaint);
+$('show-city-names').addEventListener('change',repaint);
+$('show-route-icons').addEventListener('change',repaint);
+$('clear-route').addEventListener('click',()=>{invalidateRoute();status('Route cleared.');});
+$('reset-view').addEventListener('click',()=>{Object.assign(view,home); $('plane').value=0; pointer=null; repaintView();});
+$('plane').addEventListener('change',()=>{view.z=Number($('plane').value); repaintView();});
+$('layer').addEventListener('change',repaint);
+for (const [k,label] of Object.entries(categories)) {
+  const el=document.createElement('label'), check=document.createElement('input'), dot=document.createElement('span');
+  el.className='filter'; check.type='checkbox'; check.checked=enabled.has(k);
+  dot.className='dot'; dot.style.setProperty('--marker',colors[k]);
+  check.addEventListener('change',()=>{ if (check.checked) enabled.add(k); else enabled.delete(k); saveLandmarkFilters(); filterMarkers(); });
+  el.append(check,dot,label); $('filters').append(el);
+}
+$('search').addEventListener('input',()=>filterMarkers());
+$('quest-wiki').addEventListener('click',e=>{
+  if (selected?.group !== 'quest' || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || window.parent === window) return;
+  let openLocalWiki;
+  try { openLocalWiki = window.parent.openLocalWiki; }
+  catch { return; } // Cross-origin parent: follow the link normally.
+  if (typeof openLocalWiki !== 'function') return;
+  e.preventDefault();
+  openLocalWiki.call(window.parent, selected.name);
+});
+$('marker-list').addEventListener('click',e=>{
+  const button = e.target.closest('button');
+  if (button) navigateToMarker(matches[Number(button.dataset.index)],true);
+});
+$('more-markers').addEventListener('click',()=>{markerLimit+=45; filterMarkers(false);});
+async function loadMarkers() {
+  try {
+    const data = await request('markers');
+    if (!Array.isArray(data)) throw new Error('Expected marker list');
+    markers = data.filter(m=>m && point([m.x,m.y,m.z]) && typeof m.name === 'string').map(m=>{
+      const category = String(m.category || 'other');
+      const group = Object.hasOwn(colors,category.toLowerCase()) ? category.toLowerCase() : 'other';
+      const searchName = searchText(m.name);
+      return {...m,category,group,searchName,search:`${searchName} ${category.toLowerCase()} ${m.x},${m.y},${m.z} ${m.x} ${m.y} ${m.z}`};
+    }).sort((a,b)=>a.name.localeCompare(b.name)); markerState='ready';
+  } catch { markerState='error'; }
+  filterMarkers();
+}
+function zoomAt(factor,x=width/2,y=height/2,anchor=world(x,y)) {
+  view.scale = bound(view.scale*factor,.25,32);
+  view.x = anchor[0]-(x-width/2)/view.scale;
+  view.y = anchor[1]+(y-height/2)/view.scale;
+  repaintView();
+}
+$('zoom-in').addEventListener('click',()=>zoomAt(1.5));
+$('zoom-out').addEventListener('click',()=>zoomAt(1/1.5));
+function position(e) {
+  const box=canvas.getBoundingClientRect(); return [e.clientX-box.left,e.clientY-box.top];
+}
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const scale = e.deltaMode === 1 ? 14 : e.deltaMode === 2 ? height : 1;
+  pointer=position(e); zoomAt(Math.exp(-bound(e.deltaY*scale,-180,180)*.0025),...pointer);
+},{passive:false});
+const touches = new Map();
+let dragged = false, down = null;
+const pinch = () => {
+  const [[ax,ay],[bx,by]] = [...touches.values()];
+  return [(ax+bx)/2,(ay+by)/2,Math.max(1,Math.hypot(ax-bx,ay-by))];
+};
+canvas.addEventListener('pointerdown',e=>{
+  if (e.button !== 0 || touches.size >= 2) return;
+  const pos=position(e);
+  if (!touches.size) { dragged=false; down=pos; }
+  touches.set(e.pointerId,pos); pointer=pos;
+  if (touches.size > 1) dragged=true;
+  canvas.setPointerCapture(e.pointerId);
+  repaint();
+});
+canvas.addEventListener('pointermove',e=>{
+  const pos=position(e); pointer=pos;
+  if (touches.has(e.pointerId)) {
+    const last=touches.get(e.pointerId);
+    if (touches.size === 2) {
+      const [x,y,d]=pinch(), anchor=world(x,y);
+      touches.set(e.pointerId,pos);
+      const [nx,ny,nd]=pinch(); zoomAt(nd/d,nx,ny,anchor);
+    } else {
+      if (down && Math.hypot(pos[0]-down[0],pos[1]-down[1])>4) dragged=true;
+      if (dragged) {
+        view.x-=(pos[0]-last[0])/view.scale; view.y+=(pos[1]-last[1])/view.scale;
+        canvas.classList.add('dragging');
+        queueHeatmap();
+      }
+      touches.set(e.pointerId,pos);
+    }
+  }
+  repaint();
+});
+function choose(pos) {
+  if (pick) {
+    const p = tilePoint(...pos);
+    if (point(p)) { setEndpoint(pick,p); setPick(null); }
+    return;
+  }
+  let hit, distance = 10;
+  for (const h of hits) {
+    const d = Math.hypot(h.x-pos[0],h.y-pos[1]);
+    if (d < distance) { hit=h; distance=d; }
+  }
+  navigateToMarker(hit?.m || null,false);
+}
+function finishPointer(e) {
+  if (!touches.has(e.pointerId)) return;
+  touches.delete(e.pointerId);
+  if (e.type === 'pointerup' && !dragged && !touches.size) choose(position(e));
+  if (!touches.size) { canvas.classList.remove('dragging'); down=null; }
+  repaint();
+}
+canvas.addEventListener('pointerup',finishPointer);
+canvas.addEventListener('pointercancel',finishPointer);
+canvas.addEventListener('lostpointercapture',finishPointer);
+canvas.addEventListener('pointerleave',()=>{if (!touches.size) { pointer=null; repaint(); }});
+canvas.addEventListener('keydown',e=>{
+  const step = 65/view.scale;
+  if (e.key === 'ArrowLeft') view.x-=step;
+  else if (e.key === 'ArrowRight') view.x+=step;
+  else if (e.key === 'ArrowUp') view.y+=step;
+  else if (e.key === 'ArrowDown') view.y-=step;
+  else if (['+','='].includes(e.key)) zoomAt(1.5);
+  else if (['-','_'].includes(e.key)) zoomAt(1/1.5);
+  else if (e.key === 'Enter' && pick) choose([width/2,height/2]);
+  else return;
+  pointer=null; e.preventDefault(); repaintView();
+});
+document.addEventListener('keydown',e=>{ if (e.key === 'Escape' && pick) setPick(null); });
+new ResizeObserver(() => requestAnimationFrame(sizeMap)).observe(canvas.parentElement);
+sizeMap(); loadMarkers(); loadPlaceLabels();
+pollLocation(); setInterval(pollLocation, 5000);
+</script>
+</body>
+</html>

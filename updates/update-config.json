@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "source": "tailscale",
+  "mirrorBase": null,
+  "publicKeySpkiBase64": null
+}

@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSRS Dashboard</title>
+<link rel="icon" type="image/png" href="/assets/skill-icons/overall.png">
+<link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="/assets/dashboard.css">
+<link rel="stylesheet" href="/assets/items.css">
+<link rel="stylesheet" href="/assets/wiki.css">
+<style>
+ .goal-compose { padding: 13px 15px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+ .goal-compose h3 { margin: 0; font: 400 19px/1.24 var(--heading-font); }
+ .goal-compose p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+ .goal-compose fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }
+ .goal-compose label { display: grid; min-width: 0; gap: 3px; color: var(--muted); font-size: 12px; }
+ .goal-target { flex: 1 1 15rem; }
+ .goal-quantity { width: min(9rem, 100%); }
+ .goal-compose :is(input, select), .goal-action { min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui-font); }
+ .goal-compose :is(input, select) { width: 100%; }
+ .goal-action { cursor: pointer; font-weight: 650; }
+ .goal-action:disabled { opacity: .6; cursor: default; }
+ .goal-action:hover:not(:disabled) { background: var(--raised); }
+ .goal-primary { color: var(--gold); border-color: var(--gold); }
+ .goal-compose [role=status]:empty { margin: 0; }
+ .goal-compose [data-error=true], .goal-confirm [role=status], .goal-action.goal-danger { color: var(--warn); }
+ .goal-confirm { width: min(420px, calc(100% - 28px)); margin: auto; color: var(--text); overflow-wrap: anywhere; }
+ .goal-confirm::backdrop { background: rgb(0 0 0 / 65%); }
+ .goal-confirm-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 12px; }
+ .goal-label > :first-child { overflow-wrap: anywhere; }
+ .goal-remove { margin-top: 8px; }
+ .snapshot-content .wiki-link { color: var(--gold); text-underline-offset: .17em; }
+</style>
+</head>
+<body>
+<header class="monitor-header">
+ <div class="monitor-width monitor-header-inner">
+  <div class="monitor-topline">
+   <div class="monitor-identity">
+    <img class="monitor-mark" src="/assets/skill-icons/overall.png" alt="" width="42" height="42">
+    <div><p class="monitor-kicker">OSRS account monitor</p><h1 id="character-name">Waiting for RuneLite</h1></div>
+   </div>
+   <div id="wealth-estimate" class="wealth-estimate" aria-label="Account wealth">
+    <button id="wealth-coins" type="button" class="wealth-line wealth-cash" aria-label="Coins history" aria-describedby="cash-gp" aria-haspopup="dialog" aria-controls="wealth-history" title="View history for coins in recorded bank and carried items">
+     <span class="wealth-icon-slot"><img id="coin-icon" src="/assets/item-icons/995.png" alt="" width="32" height="32"></span>
+     <span>Coins</span><strong id="cash-gp" class="num">— gp</strong>
+    </button>
+    <button id="wealth-worth" type="button" class="wealth-line wealth-worth" aria-label="Account worth history" aria-describedby="wealth-gp" aria-haspopup="dialog" aria-controls="wealth-history">
+     <span class="wealth-icon-slot"><img data-worth-icon src="/assets/item-icons/1115.png" alt="" width="32" height="32"></span>
+     <span>Account worth</span><strong id="wealth-gp" class="num">— gp</strong>
+    </button>
+   </div>
+  </div>
+  <div id="sum" class="monitor-summary" aria-label="Account summary">
+   <span class="monitor-metric">Total level <strong id="summary-level" class="num">—</strong></span>
+   <span class="monitor-metric"><strong id="summary-qp" class="num">—</strong> quest points</span>
+   <span class="monitor-metric"><strong id="summary-quests" class="num">—</strong> quests done</span>
+  </div>
+  <div class="monitor-notices"><span id="refresh-note" role="status"></span><span id="state-note" role="status"></span></div>
+ </div>
+</header>
+<div class="monitor-nav-shell">
+ <div class="monitor-width monitor-nav-inner">
+  <nav class="monitor-nav" aria-label="Dashboard views">
+   <button type="button" data-tab="goals" aria-pressed="true" aria-controls="main" onclick="selectTab('goals')">Goals</button>
+   <button type="button" data-tab="skills" aria-pressed="false" aria-controls="main" onclick="selectTab('skills')">Skills</button>
+   <button type="button" data-tab="quests" aria-pressed="false" aria-controls="main" onclick="selectTab('quests')">Quests</button>
+   <button type="button" data-tab="items" aria-pressed="false" aria-controls="items-view" onclick="selectTab('items')">Bank &amp; Inventory</button>
+   <button type="button" data-tab="map" aria-pressed="false" aria-controls="map-panel" onclick="selectTab('map')">Route Map</button>
+  </nav>
+  <div class="monitor-actions">
+   <button id="wiki-open" type="button" class="monitor-refresh" aria-haspopup="dialog" aria-controls="wiki-reader">Wiki</button>
+   <button type="button" class="monitor-refresh" onclick="load()"><span aria-hidden="true">↻</span> Reload</button>
+  </div>
+ </div>
+</div>
+<main id=main>
+ <h2 id="account-title" class="monitor-view-title">Goals</h2>
+ <section id="goal-compose" class="goal-compose" aria-labelledby="goal-compose-title">
+  <h3 id="goal-compose-title">Create a goal</h3>
+  <p id="goal-hint">Type a quest name or choose a suggestion. The checklist tracks known requirements against your RuneLite data.</p>
+  <form id="goal-form" aria-describedby="goal-hint">
+   <fieldset id="goal-fields" disabled>
+    <label>Goal type<select id="goal-type"><option value="quest">Quest</option><option value="skill">Skill level</option><option value="item">Item quantity</option><option value="qp">Quest points</option></select></label>
+    <label id="goal-target" class="goal-target"><span id="goal-target-label">Quest name</span><input id="goal-name" type="text" list="goal-suggestions" maxlength="200" required autocomplete="off"></label>
+    <datalist id="goal-suggestions"></datalist>
+    <label id="goal-amount" class="goal-quantity" hidden><span id="goal-amount-label">Target level</span><input id="goal-quantity" type="number" min="1" step="1" value="1" disabled required></label>
+    <button id="goal-submit" class="goal-action goal-primary" type="submit">Create goal</button>
+   </fieldset>
+  </form>
+  <p id="goal-feedback" role="status" aria-atomic="true"></p>
+  <p id="goal-load-error" role="status" data-error="true"></p>
+ </section>
+ <section id=skills-overview class=card aria-labelledby="skills-overview-title" hidden>
+  <h2 id=skills-overview-title>Vitals &amp; account</h2>
+  <dl id=snapshot-digest class=snapshot-digest hidden></dl>
+ </section>
+ <section id="skills-history" class="history-summary" aria-labelledby="skills-history-title" hidden>
+  <h2 id="skills-history-title">Recorded history</h2>
+  <div class="history-content"></div>
+ </section>
+ <section id=quests-details class=snapshot-details hidden aria-labelledby="quests-details-title">
+  <h2 id=quests-details-title>Diaries &amp; achievements</h2>
+  <div class=snapshot-groups></div>
+ </section>
+ <div id=account-content></div>
+ <section id=skills-details class=snapshot-details hidden aria-labelledby="skills-details-title">
+  <h2 id=skills-details-title>Character details</h2>
+  <div class=snapshot-groups></div>
+ </section>
+ <section id=goals-details class=snapshot-details hidden aria-labelledby="goals-details-title">
+  <h2 id=goals-details-title>Account resources</h2>
+  <div class=snapshot-groups></div>
+ </section>
+ <section id="items-view" aria-label="Bank &amp; Inventory" hidden></section>
+ <p id="files" class="monitor-sources"></p>
+</main>
+<main id=map-panel hidden><iframe id=map-frame title="OSRS Route Map" data-src="/map/"></iframe></main>
+<footer class="monitor-footer">
+ <div id="snapshot-source" class="monitor-width">
+  <div class="monitor-feed"><span>RuneLite</span><span id="snapshot-provider" hidden></span><span id="snapshot-status" class="tag">Connecting</span></div>
+  <span id="snapshot-meta" role="status">Waiting for RuneLite data.</span>
+ </div>
+</footer>
+<dialog id="goal-confirm" class="goal-compose goal-confirm" aria-labelledby="goal-confirm-title" aria-describedby="goal-confirm-copy">
+ <h3 id="goal-confirm-title">Remove custom goal?</h3>
+ <p id="goal-confirm-copy"></p>
+ <p id="goal-remove-feedback" role="status" aria-atomic="true"></p>
+ <div class="goal-confirm-actions">
+  <button id="goal-remove-cancel" class="goal-action" type="button" autofocus>Cancel</button>
+  <button id="goal-remove-confirm" class="goal-action goal-danger" type="button">Remove goal</button>
+ </div>
+</dialog>
+<dialog id="wiki-reader" aria-labelledby="wiki-label">
+ <div class="wiki-layout">
+  <header class="wiki-toolbar">
+   <button id="wiki-back" type="button" disabled><span aria-hidden="true">‹</span> Back</button>
+   <h2 id="wiki-label">Local Wiki</h2>
+   <button id="wiki-close" type="button" autofocus>Close</button>
+  </header>
+  <form id="wiki-search" role="search" aria-label="Local Wiki">
+   <input id="wiki-query" type="search" aria-label="Search the local Wiki" placeholder="Search the local Wiki…" required>
+   <button type="submit">Search</button>
+  </form>
+  <div class="wiki-scroll">
+   <h3 id="wiki-title" tabindex="-1"></h3>
+   <p id="wiki-status" role="status" hidden></p>
+   <div id="wiki-content" class="wiki-content"></div>
+  </div>
+ </div>
+</dialog>
+<script src="/assets/items.js"></script>
+<script>
+let D,st={manual:{}},tab="goals",loading=false,refreshFailed=false;
+const REFRESH_MS=5000;
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TAB_KEY="osrs-windows-dashboard-tab";
+function savedTab(){
+ try{return localStorage.getItem(TAB_KEY)||"goals"}catch{return "goals"}
+}
+function selectTab(next){
+ const buttons=[...document.querySelectorAll('nav [data-tab]')];
+ tab=buttons.some(button=>button.dataset.tab===next)?next:"goals";
+ try{localStorage.setItem(TAB_KEY,tab)}catch{/* Storage may be disabled. */}
+ for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.tab===tab));
+ const showMap=tab==="map";
+ document.body.classList.toggle("show-map",showMap);
+ $("#main").hidden=showMap;
+ $("#map-panel").hidden=!showMap;
+ const frame=$("#map-frame");
+ if(showMap&&!frame.hasAttribute("src"))frame.src=frame.dataset.src;
+ render();
+}
+function xpFor(l){let p=0;for(let i=1;i<l;i++)p+=Math.floor(i+300*Math.pow(2,i/7));return Math.floor(p/4)}
+async function load(){
+ if(loading)return;
+ loading=true;
+ const readState=!saving&&!stateDirty,revision=stateRevision,readGoalRevision=goalRevision;
+ try{
+  const response=await fetch("/api/data",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw new Error("Dashboard fetch failed");
+  const next=await response.json();
+  // Keep the result of a goal write if this poll started before it completed.
+  if(readGoalRevision!==goalRevision)next.goals=D.goals;
+  D=next;
+  if(readState&&revision===stateRevision)st=D.state&&D.state.manual?D.state:{manual:{}};
+  refreshFailed=false;
+ }catch{
+  refreshFailed=true;
+ }finally{
+  loading=false;
+  render();
+ }
+}
+// Manual marks are local interaction state; a poll must not roll back an in-flight save.
+let stateRevision=0,stateDirty=false,saving=false;
+async function save(){
+ stateDirty=true;
+ if(saving)return;
+ saving=true;
+ try{
+  while(stateDirty){
+   stateDirty=false;
+   const response=await fetch("/api/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(st),signal:AbortSignal.timeout(10000)});
+   if(!response.ok)throw new Error("Checklist save failed");
+  }
+  text($("#state-note"),"");
+ }catch{
+  stateDirty=true;
+  text($("#state-note"),"Checklist changes not saved; retrying.");
+ }finally{
+  saving=false;
+ }
+}
+let goalRevision=0,goalBusy=false,suggestionVersion;
+const goalTypes={
+ quest:["Quest name",null,"Type a quest name or choose a suggestion. The checklist tracks known requirements against your RuneLite data."],
+ skill:["Skill name","Target level","Enter a skill and the level you want to reach."],
+ item:["Item name","Quantity","Enter an item name and the total quantity you want to own."],
+ qp:[null,"Target quest points","Enter the total quest points you want to reach."],
+};
+function renderGoalForm(){
+ $("#goal-compose").hidden=tab!=="goals";
+ $("#goal-fields").disabled=!D||goalBusy;
+ text($("#goal-load-error"),D?.goals_error||"");
+ const type=$("#goal-type").value,[name,quantity,hint]=goalTypes[type];
+ text($("#goal-hint"),hint);
+ text($("#goal-target-label"),name||"");
+ text($("#goal-amount-label"),quantity||"");
+ $("#goal-target").hidden=$("#goal-name").disabled=!name;
+ $("#goal-amount").hidden=$("#goal-quantity").disabled=!quantity;
+ const quests=D?.quests;
+ const names=type==="quest"&&quests?[...quests.completed,...quests.inProgress,...quests.notStarted]:type==="skill"?Object.keys(D?.skills||{}):[];
+ const suggestions=[...new Set(names)].sort((a,b)=>a.localeCompare(b)),version=JSON.stringify(suggestions);
+ if(version!==suggestionVersion){
+  $("#goal-suggestions").replaceChildren(...suggestions.map(name=>{const option=node("option");option.value=name;return option}));
+  suggestionVersion=version;
+ }
+}
+function goalFeedback(message,error=false){
+ const status=$("#goal-feedback");status.dataset.error=String(error);text(status,message);
+}
+async function goalRequest(url,options,fallback){
+ const response=await fetch(url,{...options,signal:AbortSignal.timeout(10000)}).catch(()=>{throw new Error(fallback)});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok)throw new Error(typeof data?.error==="string"&&data.error?data.error:fallback);
+ return data;
+}
+$("#goal-type").addEventListener("change",()=>{
+ $("#goal-name").value="";
+ $("#goal-quantity").value="1";
+ goalFeedback("");
+ renderGoalForm();
+});
+$("#goal-form").addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!D||goalBusy)return;
+ const type=$("#goal-type").value,input=$("#goal-name"),amount=$("#goal-quantity");
+ const name=input.disabled?"Quest points":input.value.trim(),quantity=amount.disabled?1:amount.valueAsNumber;
+ if(!input.disabled&&!name){goalFeedback("Enter a target name.",true);input.focus();return}
+ if(!Number.isSafeInteger(quantity)||quantity<1){goalFeedback("Enter a positive whole number.",true);amount.focus();return}
+ const fallback="Could not create the goal. Try again.";
+ let created;
+ goalBusy=true;renderGoalForm();goalFeedback("Creating goal…");
+ try{
+  const result=await goalRequest("/api/goals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type,name,quantity})},fallback);
+  const goal=result?.goal;
+  if(goal?.custom!==true||typeof goal.id!=="string"||typeof goal.name!=="string"||!Array.isArray(goal.steps))throw new Error(fallback);
+  goalRevision++;
+  D.goals=[...D.goals.filter(item=>item.id!==goal.id),goal];
+  try{localStorage.setItem("o_"+goal.id,"1")}catch{/* Storage may be disabled. */}
+  input.value="";amount.value="1";
+  created=goal;
+  goalFeedback(`Created ${goal.name}.`);
+ }catch(error){
+  goalFeedback(error.message||fallback,true);
+ }finally{
+  goalBusy=false;render();
+  if(tab==="goals"&&document.activeElement===document.body){
+   (created?goalCard(created.id)?.firstElementChild:$("#goal-submit"))?.focus();
+  }
+ }
+});
+const removeDialog=$("#goal-confirm"),removeCancel=$("#goal-remove-cancel"),removeConfirm=$("#goal-remove-confirm"),removeStatus=$("#goal-remove-feedback");
+let removingGoal;
+$("#account-content").addEventListener("click",event=>{
+ const button=event.target.closest(".goal-remove");
+ if(!button||goalBusy||removeDialog.open)return;
+ const id=button.closest("[data-goal]").dataset.goal;
+ const goal=D?.goals.find(goal=>goal.id===id&&goal.custom===true);
+ if(!goal)return;
+ removingGoal=goal;
+ text($("#goal-confirm-copy"),`Remove “${goal.name}” from your goals?`);
+ text(removeStatus,"");
+ removeDialog.showModal();
+});
+removeCancel.addEventListener("click",()=>removeDialog.close());
+removeDialog.addEventListener("cancel",event=>{if(goalBusy)event.preventDefault()});
+removeDialog.addEventListener("close",()=>{
+ if(tab==="goals"){
+  const card=goalCard(removingGoal?.id);
+  (card?.open&&card.querySelector(".goal-remove")||card?.firstElementChild||$("#goal-submit")).focus({preventScroll:true});
+ }
+ removingGoal=null;
+});
+removeConfirm.addEventListener("click",async()=>{
+ if(goalBusy||!removingGoal||!removeDialog.open)return;
+ const {id,name}=removingGoal,fallback="Could not remove the goal. Try again.";
+ let removed=false;
+ goalBusy=true;removeConfirm.disabled=removeCancel.disabled=true;
+ text(removeStatus,"Removing goal…");
+ try{
+  await goalRequest(`/api/goals?${new URLSearchParams({id})}`,{method:"DELETE"},fallback);
+  goalRevision++;
+  D.goals=D.goals.filter(goal=>goal.id!==id);
+  try{localStorage.removeItem("o_"+id)}catch{/* Storage may be disabled. */}
+  removed=true;
+  goalFeedback(`Removed ${name}.`);
+ }catch(error){
+  text(removeStatus,error.message||fallback);
+ }finally{
+  goalBusy=false;removeConfirm.disabled=removeCancel.disabled=false;
+  if(removed){render();removeDialog.close()}
+  else removeConfirm.focus({preventScroll:true});
+ }
+});
+const itemKey=name=>name.trim().toLowerCase();
+function itemCounts(items){
+ const counts=new Map();
+ for(const item of items){
+  if(typeof item?.name!=="string"||!Number.isSafeInteger(item.quantity)||item.quantity<=0)continue;
+  const key=itemKey(item.name);counts.set(key,(counts.get(key)||0)+item.quantity);
+ }
+ return counts;
+}
+function goalItems(){
+ const {inventory,equipment,sectionUpdated}=snapshotSections();
+ const worn=isRecord(equipment)?Object.values(equipment):[];
+ const carried=itemCounts([...(Array.isArray(inventory)?inventory:[]),...worn]);
+ const bank=itemCounts(Array.isArray(D.bank)?D.bank:[]);
+ const bankTime=Date.parse(sectionUpdated?.bank),carryTimes=[];
+ if(Array.isArray(inventory))carryTimes.push(Date.parse(sectionUpdated?.inventory));
+ if(isRecord(equipment))carryTimes.push(Date.parse(sectionUpdated?.equipment));
+ // Gilded's cached bank can include withdrawn items even when it was observed more recently.
+ // Only compare Character Snapshot bank capture times against carried-item updates.
+ const combinable=D.bank_file==="Character Snapshot"&&carryTimes.length>0&&carryTimes.every(time=>Number.isFinite(time)&&time<=bankTime);
+ return {carried,bank,combinable};
+}
+function check(g,s,i,stock){const k=g.id+":"+i,man=!!st.manual[k];let auto=null,counts;
+ if(s.t=="skill"){const c=(D.skills[s.skill]||{}).level||0;auto=c>=s.level;s.cur=c}
+ else if(s.t=="quest"){const q=D.quests;auto=q.completed.includes(s.quest);s.status=auto?"done":q.inProgress.includes(s.quest)?"in progress":"not started"}
+ else if(s.t=="qp"){auto=D.quests.questPoints>=s.qp;s.cur=D.quests.questPoints}
+ else if(s.t=="item"){
+  const item=itemKey(s.item),carried=stock.carried.get(item)||0,bank=stock.bank.get(item)||0;
+  s.cur=stock.combinable?carried+bank:Math.max(carried,bank);
+  counts={carried,bank};auto=s.cur>=s.qty;
+ }
+ return{k,man,auto,counts,done:man||auto===true}}
+function render(){
+ text($("#refresh-note"),refreshFailed?`Dashboard refresh failed; retrying every ${REFRESH_MS/1000} seconds.`:"");
+ const name=D?.character_name;
+ text($("#character-name"),name||"Waiting for RuneLite");
+ document.title=name?`${name} · OSRS Dashboard`:"OSRS Dashboard";
+ renderGoalForm();
+ const showItems=tab==="items",itemsRoot=$("#items-view"),accountTitle=$("#account-title");
+ itemsRoot.hidden=!showItems;
+ $("#account-content").hidden=accountTitle.hidden=showItems;
+ if(!showItems&&tab!=="map")text(accountTitle,tab==="skills"?"Skills":tab==="quests"?"Quests":"Goals");
+ renderSnapshot();
+ renderHistory();
+ if(D){
+  const tot=Object.values(D.skills).reduce((a,s)=>a+s.level,0);
+  text($("#summary-level"),snapValue(tot));
+  text($("#summary-qp"),snapValue(D.quests.questPoints));
+  text($("#summary-quests"),snapValue(D.quests.completed.length));
+  text($("#files"),[D.quests_file,D.skills_file,D.bank_file].map(f=>f||"missing").join(" · "));
+ }
+ if(showItems){
+  if(D&&typeof window.renderItemTracker==="function")window.renderItemTracker(itemsRoot,D);
+  else text(itemsRoot,D?"Bank & Inventory could not be loaded.":refreshFailed?"Account data is unavailable.":"Waiting for account data…");
+ }else if(D&&tab!=="map")renderAccount();
+}
+const text=(node,value)=>{if(node.textContent!==value)node.textContent=value};
+function node(tag,value,cls){
+ const el=document.createElement(tag);
+ if(value!=null)el.textContent=value;
+ if(cls)el.className=cls;
+ return el;
+}
+const isRecord=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
+const snapLabel=key=>String(key).replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/_/g," ")
+ .toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).replace(/\b(?:Id|Xp|Hp|Pvp|Npcs?)\b/g,s=>s.toUpperCase());
+const snapValue=value=>value==null?"—":typeof value==="number"?value.toLocaleString():typeof value==="boolean"?value?"Yes":"No":value===""?"—":String(value);
+function historyTime(stamp){
+ const date=typeof stamp==="string"?new Date(stamp):null;
+ if(!date||!Number.isFinite(date.getTime()))return null;
+ const el=node("time",date.toLocaleString());
+ el.dateTime=stamp;
+ return el;
+}
+
+function historyAmount(value,suffix){
+ const amount=node("span");
+ amount.append(node("strong",Number.isFinite(value)?snapValue(value):"Unavailable", "num"));
+ if(Number.isFinite(value))amount.append(` ${suffix}`);
+ return amount;
+}
+function renderHistory(){
+ const history=D?.history;
+ const latest=history?.latest,valuation=latest?.valuation;
+ const cash=valuation?.cash_gp;
+ const coinArt=[1,2,3,4,5,25,100,250,1000,10000];
+ let tier=0;
+ while(tier+1<coinArt.length&&cash>=coinArt[tier+1])tier++;
+ const stack=$("#coin-icon"),sprite=`/assets/item-icons/${995+tier}.png`;
+ if(stack.getAttribute("src")!==sprite)stack.setAttribute("src",sprite);
+
+ text($("#cash-gp"),`${Number.isFinite(cash)?snapValue(cash):"—"} gp`);
+ text($("#wealth-gp"),`${Number.isFinite(valuation?.gp)?snapValue(valuation.gp):"—"} gp`);
+ const priced=historyTime(valuation?.price_timestamp);
+ $("#wealth-worth").title=["Estimated value of recorded coins and items",priced?`Prices as of ${priced.textContent}`:"No GE price timestamp",Number.isFinite(valuation?.unpriced_stacks)&&valuation.unpriced_stacks>0?`${snapValue(valuation.unpriced_stacks)} unpriced stacks excluded`:null].filter(Boolean).join(" · ");
+ const skills=$("#skills-history");
+ skills.hidden=tab!=="skills"||!history;
+ if(skills.hidden)return;
+ const content=skills.querySelector(".history-content");
+ if(!latest){text(content,"No saved samples yet.");return;}
+ const meta=node("div",null,"history-line history-meta");
+ const recorded=node("span","Last sample: ");
+ recorded.append(historyTime(latest.timestamp)??"timestamp unavailable");
+ meta.append(recorded);
+ const metrics=node("div",null,"history-line history-metrics");
+ for(const [label,value] of [["level",latest.total_level],["XP",latest.total_xp]]){
+  metrics.append(Number.isFinite(value)?historyAmount(value,`total ${label}`):node("span",`Total ${label} unavailable`));
+ }
+ meta.append(historyAmount(history.count,history.count===1?"saved sample":"saved samples"));
+ content.replaceChildren(metrics,meta);
+}
+const snapshotTabs={
+ skills:["player","vitals","location","sectionUpdated","sectionSources"],
+ quests:["achievementDiaries","diaries","combatAchievements"],
+ goals:["inventory","equipment","bank","grandExchange","slayer","timers","dailies","killCounts","minigamePoints","transport","house","sailing"],
+};
+const snapshotOrder=Object.values(snapshotTabs).flat();
+const inlineGroups=new Set(["skills","quests","questPoints","reportedLocation"]);
+const snapshotSections=()=>isRecord(D?.snapshot?.sections)?D.snapshot.sections:{};
+const snapshotGroups=new Map();
+let digestVersion="";
+const snapshotTitles={player:"Player",location:"World Location",sectionUpdated:"Section Update Times"};
+function makeDigest(s){
+ const {player:p={},vitals:v={},location:l={},reportedLocation:r,slayer:sl={}}=s;
+ const pair=(current,max)=>current==null?null:max==null?snapValue(current):`${snapValue(current)} / ${snapValue(max)}`;
+ const reported=Number.isInteger(r?.x)&&Number.isInteger(r?.y)
+  ?[`${r.x}, ${r.y}`,Number.isInteger(r.plane)?`plane ${r.plane}`:null,Number.isInteger(r.regionId)?`region ${r.regionId}`:null].filter(Boolean).join(" · ")
+  :null;
+ return [
+  ["Hitpoints",pair(v?.currentHitpoints,v?.maxHitpoints)],
+  ["Prayer",pair(v?.currentPrayer,v?.maxPrayer)],
+  ["Run energy",v?.runEnergyPercent==null?null:`${v.runEnergyPercent}%`],
+  ["Combat level",p?.combatLevel], ["World",p?.world],
+  ["Map tile",l?.x!=null&&l.y!=null?`${l.x}, ${l.y}${l.plane==null?"":` · plane ${l.plane}`}`:null],
+  ["Reported coordinates",reported],
+  ["Quest points",s.questPoints], ["Slayer points",sl?.points],
+ ].filter(([,value])=>value!=null);
+}
+function renderSnapshot(){
+ const snapshot=D?.snapshot;
+ const sections=snapshotSections();
+ const timestamp=snapshot?.updated_at?new Date(snapshot.updated_at):null;
+ const updated=timestamp&&!Number.isNaN(timestamp.getTime())?timestamp.toLocaleString():null;
+ const hasSections=Object.keys(sections).length>0;
+ let status=["live","stale","unavailable"].includes(snapshot?.status)?snapshot.status:D||refreshFailed?"unavailable":"connecting";
+ if(refreshFailed&&status==="live")status="stale";
+ const badge=$("#snapshot-status");
+ badge.dataset.status=status;
+ text(badge,snapLabel(status));
+ const source=$("#snapshot-provider");
+ const sourceName=typeof snapshot?.source==="string"?snapshot.source:"";
+ text(source,sourceName);
+ source.hidden=!sourceName;
+ const stateMessage=refreshFailed?hasSections?"Dashboard unreachable. Showing last received snapshot.":"Dashboard unreachable.":
+  status==="stale"?"Showing the last captured snapshot.":status==="unavailable"?D?.character_name?"No export found for this character.":"Enable Character Snapshot in RuneLite and log into OSRS.":status==="connecting"?"Waiting for RuneLite data.":"";
+ text($("#snapshot-meta"),[stateMessage,updated?`Captured ${updated}.`:null,`Checks every ${REFRESH_MS/1000} seconds.`].filter(Boolean).join(" "));
+ const items=makeDigest(sections),digest=$("#snapshot-digest"),version=JSON.stringify(items);
+ $("#skills-overview").hidden=tab!=="skills"||!items.length;
+ digest.hidden=!items.length;
+ if(version!==digestVersion){
+  digestVersion=version;
+  digest.replaceChildren(...items.map(([label,value])=>{
+   const entry=node("div");entry.append(node("dt",label),node("dd",snapValue(value)));return entry;
+  }));
+ }
+ for(const [key,group] of snapshotGroups){
+  if(!Object.hasOwn(sections,key)){group.details.remove();snapshotGroups.delete(key)}
+ }
+ const keys=(snapshotTabs[tab]||[]).filter(key=>Object.hasOwn(sections,key));
+ if(tab==="goals")keys.push(...Object.keys(sections).filter(key=>!inlineGroups.has(key)&&!snapshotOrder.includes(key)).sort());
+ for(const accountTab of Object.keys(snapshotTabs))$("#"+accountTab+"-details").hidden=accountTab!==tab||!keys.length;
+ if(!keys.length)return;
+ const groups=$("#"+tab+"-details .snapshot-groups");
+ keys.forEach((key,index)=>{
+  let group=snapshotGroups.get(key);
+  if(!group){
+   const details=node("details",null,"card"),summary=node("summary",Object.hasOwn(snapshotTitles,key)?snapshotTitles[key]:snapLabel(key)),hint=node("span",null,"snapshot-hint"),body=node("div",null,"snapshot-content");
+   summary.append(hint);details.append(summary,body);
+   group={key,details,hint,body};snapshotGroups.set(key,group);
+   details.addEventListener("toggle",()=>{if(details.open)updateSnapshotGroup(group)});
+  }
+  group.value=sections[key];
+  text(group.hint,groupHint(key,group.value));
+  if(groups.children[index]!==group.details)groups.insertBefore(group.details,groups.children[index]||null);
+  if(group.details.open)updateSnapshotGroup(group);
+ });
+}
+function groupHint(key,value){
+ if(Array.isArray(value)){
+  if(key==="inventory"&&value.every(isRecord))return `${value.filter(item=>item.itemId>0&&item.quantity>0).length} / ${value.length} slots occupied`;
+  return `${value.length.toLocaleString()} entries`;
+ }
+ if(!isRecord(value))return snapValue(value);
+ if(key==="slayer"&&value.amount!=null)return `${snapValue(value.amount)} remaining · ${snapValue(value.points)} points`;
+ if(key==="combatAchievements"&&value.points!=null)return `${snapValue(value.points)} points`;
+ if(["bank","grandExchange"].includes(key))return `${Object.keys(value).length} groups`;
+ if(["skills","equipment","achievementDiaries","diaries","killCounts"].includes(key))return `${Object.keys(value).length} entries`;
+ return "";
+}
+function updateSnapshotGroup(group){
+ const version=JSON.stringify(group.value);
+ if(group.version===version)return;
+ const open=new Set([...group.body.querySelectorAll("details[open]")].map(details=>details.dataset.path));
+ const focus=document.activeElement;
+ const focusPath=group.body.contains(focus)&&focus?.tagName==="SUMMARY"?focus.parentElement.dataset.path:null;
+ const activeItem=group.body.contains(focus)&&focus?.matches("a[data-snapshot-item]")?focus:null;
+ const next=snapshotValue(group.value,[group.key],open);
+ const links=new Map([...group.body.querySelectorAll("a[data-snapshot-item]")].map(link=>[link.dataset.snapshotItem,link]));
+ // Reuse the anchor if the Wiki dialog is holding it as its focus return target.
+ for(const link of next.querySelectorAll("a[data-snapshot-item]")){
+  const previous=links.get(link.dataset.snapshotItem);
+  if(previous)link.replaceWith(previous);
+ }
+ group.body.replaceChildren(next);
+ if(activeItem?.isConnected)activeItem.focus({preventScroll:true});
+ if(focusPath){
+  [...group.body.querySelectorAll("details")].find(d=>d.dataset.path===focusPath)?.firstElementChild.focus({preventScroll:true});
+ }
+ group.version=version;
+}
+function snapshotDisclosure(label,path,open,content,fieldLabel){
+ const details=node("details",null,"snapshot-nested"),body=node("div");
+ details.dataset.path=JSON.stringify(path);
+ const summary=node("summary",label);
+ if(fieldLabel)summary.setAttribute("aria-label",`${fieldLabel}: ${label}`);
+ details.append(summary,body);
+ const mount=()=>{if(details.open&&!body.hasChildNodes())body.append(content())};
+ details.open=open.has(details.dataset.path);
+ mount();
+ details.addEventListener("toggle",mount);
+ return details;
+}
+function snapshotValue(value,path,open){
+ const scalar=item=>!Array.isArray(item)&&!isRecord(item);
+ const scalarNode=item=>node("span",snapValue(item),typeof item==="number"?"num":null);
+ if(scalar(value))return scalarNode(value);
+ const entries=Object.entries(value);
+ if(!entries.length)return node("p","No entries captured.","m");
+ const rows=entries.map(([,item])=>item);
+ const flatRecords=rows.every(item=>isRecord(item)&&Object.values(item).every(scalar));
+ if(flatRecords){
+  const columns=[...new Set(rows.flatMap(Object.keys))];
+  if(columns.length)return snapshotPages(entries,path,open,part=>snapshotTable(part,columns,Array.isArray(value),path));
+ }
+ if(Array.isArray(value)){
+  return snapshotPages(entries,path,open,part=>{
+   const list=node("ul",null,"snapshot-list");
+   for(const [key,item] of part){
+    const li=node("li");
+    li.append(scalar(item)?scalarNode(item):snapshotDisclosure(`Entry ${Number(key)+1}`,[...path,key],open,()=>snapshotValue(item,[...path,key],open)));
+    list.append(li);
+   }
+   return list;
+  });
+ }
+ const fields=node("dl",null,"snapshot-fields");
+ for(const [key,item] of entries){
+  const field=node("dd"),subpath=[...path,key],label=snapLabel(key);
+  const action=Array.isArray(item)?`View ${item.length} ${item.length===1?"entry":"entries"}`:"View details";
+  field.append(scalar(item)?scalarNode(item):snapshotDisclosure(action,subpath,open,()=>snapshotValue(item,subpath,open),label));
+  fields.append(node("dt",label),field);
+ }
+ return fields;
+}
+function snapshotPages(entries,path,open,renderPage){
+ const pageSize=50,body=document.createDocumentFragment();
+ body.append(renderPage(entries.slice(0,pageSize)));
+ for(let start=pageSize;start<entries.length;start+=pageSize){
+  const end=Math.min(start+pageSize,entries.length);
+  body.append(snapshotDisclosure(`Entries ${start+1}–${end}`,[...path,{page:start}],open,()=>renderPage(entries.slice(start,end))));
+ }
+ return body;
+}
+function snapshotTable(entries,columns,array,path){
+ const shell=node("div",null,"snapshot-table"),table=node("table"),head=table.createTHead().insertRow(),body=table.createTBody();
+ for(const key of (array?columns:["",...columns])){
+  const cell=node("th",key?snapLabel(key):"Entry");cell.scope="col";head.append(cell);
+ }
+ for(const [key,record] of entries){
+  const tr=body.insertRow();
+  if(!array){const cell=node("th",snapLabel(key));cell.scope="row";tr.append(cell)}
+  for(const column of columns){
+   const value=Object.hasOwn(record,column)?record[column]:null;
+   const cell=tr.insertCell();
+   if(typeof value==="number")cell.className="num";
+   const id=record.itemId??record.id;
+   if(column==="name"&&["bank","inventory","equipment"].includes(path[0])&&typeof value==="string"&&value.trim()&&Number.isSafeInteger(id)&&id>=0){
+    const link=node("a",value,"wiki-link");
+    link.setAttribute("href",`/wiki?${new URLSearchParams({title:value,id})}`);
+    link.dataset.snapshotItem=JSON.stringify([...path,key,link.getAttribute("href")]);
+    cell.append(link);
+   }else cell.textContent=column==="state"&&typeof value==="string"?snapLabel(value):snapValue(value);
+  }
+ }
+ shell.append(table);return shell;
+}
+let shownAccount,mainMarkup,questFilter="",questMarkup;
+function renderAccount(){
+ const main=$("#account-content");
+ if(tab==="quests"){
+  if(shownAccount!==tab){
+   main.innerHTML='<div class="card quest-card"><div class="quest-toolbar"><div id="quest-count"></div><input type="text" id="quest-filter" placeholder="Filter by quest name…" aria-label="Filter quests"></div><table aria-label="Quest progress"><tbody id="quest-rows"></tbody></table></div>';
+   const filter=$("#quest-filter");filter.value=questFilter;
+   filter.addEventListener("input",()=>{questFilter=filter.value;renderQuests()});
+   questMarkup=null;
+  }
+  renderQuests();
+ }else{
+  const markup=tab==="skills"?skills():goals();
+  if(shownAccount!==tab||markup!==mainMarkup){
+   const active=document.activeElement,goal=active?.closest("#account-content details")?.dataset.goal,step=active?.dataset.step;
+   const href=active?.matches("a.wiki-link")?active.getAttribute("href"):null,removal=active?.matches(".goal-remove");
+   main.innerHTML=markup;
+   if(shownAccount===tab&&goal){
+    const details=[...main.querySelectorAll("details")].find(d=>d.dataset.goal===goal);
+    const checkbox=step&&details&&[...details.querySelectorAll("[data-step]")].find(c=>c.dataset.step===step);
+    const link=href&&details&&findWikiLink(details,href);
+    (link||(removal&&details?.querySelector(".goal-remove"))||(checkbox&&!checkbox.disabled?checkbox:details?.firstElementChild))?.focus({preventScroll:true});
+   }
+   mainMarkup=markup;
+  }
+ }
+ shownAccount=tab;
+}
+function skills(){
+ const levels=new Map(Object.entries(snapshotSections().skills||{}).map(([name,value])=>[name.toUpperCase(),value]));
+ const r=Object.entries(D.skills).map(([n,s])=>{
+  const nx=s.level>=99?0:xpFor(s.level+1)-s.xp,p=Math.min(100,s.xp/13034431*100),captured=levels.get(n.toUpperCase());
+  const boosted=captured?.level===s.level&&Number.isFinite(captured.boostedLevel)?captured.boostedLevel:null;
+  const boostClass=boosted==null||boosted===s.level?"m":boosted>s.level?"done":"prog";
+  const key=n.toLowerCase().replace(/[^a-z]/g,"");
+  const icon=key?`<img class="skill-icon" src="/assets/skill-icons/${key==="runecrafting"?"runecraft":key}.png" width="22" height="22" alt="" onerror="this.hidden=true">`:"";
+  return`<tr><td>${icon}${esc(n)}</td><td class=num>${s.level}</td><td class="num ${boostClass}">${boosted??"—"}</td><td class=num>${s.xp.toLocaleString()}</td><td class=num>${(13034431-s.xp>0?13034431-s.xp:0).toLocaleString()}</td><td class=num>${s.level>=99?"—":nx.toLocaleString()}</td><td class=skill-progress><div class="bar ${p>=100?"ok":""}"><i style="width:${p}%"></i></div></td><td class=num>${p.toFixed(1)}%</td></tr>`;
+ }).join("");
+ return`<div class="card snapshot-table"><table><tr><th>Skill<th>Real level<th title="Current level at last RuneLite capture">Boosted level<th>XP<th>To next<th>To 99<th>Progress to 99<th></tr>${r}</table></div>`;
+}
+function renderQuests(){const f=questFilter.toLowerCase(),q=D.quests;
+ const row=(n,s)=>n.toLowerCase().includes(f)?`<tr><td>${wikiLink(n)}<td class=${s=="done"?"done":s=="in progress"?"prog":"m"}>${s}</tr>`:"";
+ const rows=q.completed.map(n=>row(n,"done")).join("")+q.inProgress.map(n=>row(n,"in progress")).join("")+q.notStarted.map(n=>row(n,"not started")).join("");
+ const count=$("#quest-count");
+ const caption=`${q.questPoints} quest points · ${q.completed.length} done, ${q.inProgress.length} in progress, ${q.notStarted.length} not started`;
+ text(count,caption);
+ if(questMarkup!==rows){
+  const body=$("#quest-rows"),active=document.activeElement;
+  const href=body.contains(active)?active.getAttribute("href"):null;
+  body.innerHTML=rows;questMarkup=rows;
+  if(href)(findWikiLink(body,href)||$("#quest-filter")).focus({preventScroll:true});
+ }
+}
+function wikiLink(title,label=title){
+ return `<a class="wiki-link" href="/wiki?${esc(new URLSearchParams({title}))}">${esc(label)}</a>`;
+}
+function findWikiLink(container,href){
+ return [...container.querySelectorAll("a.wiki-link")].find(link=>link.getAttribute("href")===href);
+}
+function goalCard(id){
+ return [...document.querySelectorAll("#account-content [data-goal]")].find(card=>card.dataset.goal===id);
+}
+function stepLabel(step,label){
+ const name=step?.t==="quest"?step.quest:step?.t==="item"?step.item:null;
+ if(!name)return esc(label);
+ const start=label.toLowerCase().indexOf(name.toLowerCase());
+ if(start<0)return `${esc(label)} (${wikiLink(name)})`;
+ const end=start+name.length;
+ return esc(label.slice(0,start))+wikiLink(name,label.slice(start,end))+esc(label.slice(end));
+}
+function goalSections(g){
+ const groups=[],seen=new Set();
+ const hasPresentation=Array.isArray(g.presentation)&&g.presentation.length>0;
+ function rowsFor(title){
+  const existing=groups.find(group=>group.title.toLowerCase()===title.toLowerCase());
+  if(existing)return existing.rows;
+  const rows=[];groups.push({title,rows});return rows;
+ }
+ if(hasPresentation){
+  for(const section of g.presentation){
+   if(typeof section?.title!=="string"||!section.title.trim()||!Array.isArray(section.rows))continue;
+   const rows=rowsFor(section.title.trim());
+   for(const row of section.rows){
+    if(row?.step===undefined){
+     if(typeof row?.label==="string"&&row.label.trim())rows.push(row);
+    }else if(Number.isInteger(row.step)&&g.steps[row.step]&&!seen.has(row.step)){
+     rows.push(row);seen.add(row.step);
+    }
+   }
+  }
+ }else for(const title of ["Requirements","Items required","Other steps"])rowsFor(title);
+ g.steps.forEach((s,step)=>{
+  if(seen.has(step))return;
+  const title=hasPresentation?"Other steps":s.t==="item"?"Items required":["skill","quest","qp"].includes(s.t)?"Requirements":"Other steps";
+  rowsFor(title).push({step});
+ });
+ return groups.filter(group=>group.rows.length);
+}
+function goalWikiSource(source){
+ try{
+  const url=new URL(source);
+  if(url.origin==="https://oldschool.runescape.wiki"&&url.pathname.startsWith("/w/")){
+   const title=decodeURIComponent(url.pathname.slice(3)).replace(/_/g," ").trim();
+   if(title)return wikiLink(title);
+  }
+  if(url.protocol==="https:"||url.protocol==="http:")return `<a target="_blank" rel="noopener noreferrer" href="${esc(url.href)}">${esc(source)}</a>`;
+ }catch{/* Keep a malformed source as plain text. */}
+ return esc(source);
+}
+function goals(){const stock=goalItems(),list=[...D.goals.filter(g=>g.custom===true),...D.goals.filter(g=>g.custom!==true)];return list.map(g=>{const progress=g.steps.map((s,i)=>check(g,s,i,stock));
+ const d=progress.filter(c=>c.done).length,n=progress.length,p=n?d/n*100:0;
+ const questPrefixes=g.custom===true?[g.name,...g.steps.filter(s=>s.t==="quest").map(s=>s.quest)].filter(Boolean).map(name=>name+": "):[];
+ const steps=goalSections(g).map(({title,rows})=>{
+  const items=rows.map(({step:i,label:display,depth,wiki})=>{
+   const s=g.steps[i],c=progress[i];
+   const rawLabel=typeof display==="string"&&display.trim()?display.trim():s.label;
+   const prefix=s?.t==="manual"?questPrefixes.find(p=>rawLabel.startsWith(p)):null;
+   const label=prefix?rawLabel.slice(prefix.length):rawLabel;
+   const flag=label.match(/\s+(\((?:(?:not )?boostable; )?(?:not )?(?:needed|required) to start\))$/i);
+   const titleText=flag?label.slice(0,flag.index):label;
+   const body=(typeof wiki==="string"&&wiki.trim()?wikiLink(wiki.trim(),titleText):stepLabel(s,titleText))+
+    (flag?` <span class="tag goal-start">${esc(flag[1])}</span>`:"");
+   const indent=Number.isInteger(depth)&&depth>0?` style="--goal-depth:${Math.min(depth,8)}"`:"";
+   if(!c)return `<li class="goal-row goal-info"${indent}><span class="l">${body}</span></li>`;
+   let info="";
+   if(s.t==="skill")info=`<span class="m num">${s.cur}/${s.level}</span>`;
+   if(s.t==="qp")info=`<span class="m num">${s.cur}/${s.qp}</span>`;
+   if(c.counts)info=`<span class="m num" title="${c.counts.carried} carried or equipped · ${c.counts.bank} last seen in bank${stock.combinable?'':' · counts may overlap'}">${s.cur}/${s.qty}</span>`;
+   if(s.t==="quest")info=`<span class="tag">${s.status}</span>`;
+   if(c.auto)info+=' <span class="auto">auto</span>';
+   const dis=s.t!=="manual"&&c.auto?"disabled checked":(c.man?"checked":"");
+   return `<li class="goal-row step ${c.done?"done-s":""}"${indent}><input type=checkbox ${dis} aria-label="${esc(label)}" data-step="${esc(c.k)}" onchange="tog(this.dataset.step,this.checked)"><span class="l">${body}</span>${info?`<span class="goal-step-meta">${info}</span>`:""}</li>`;
+  }).join("");
+  const optional=title.toLowerCase()==="recommended"?" goal-recommended":"";
+  return `<section class="goal-section${optional}" aria-label="${esc(title)}"><h3>${esc(title)}</h3><ul role="list">${items}</ul></section>`;
+ }).join("");
+ return`<details class="card goal-card" data-goal="${esc(g.id)}" ${localStorage["o_"+g.id]?"open":""} ontoggle="if(this.isConnected){const key='o_'+this.dataset.goal;this.open?localStorage.setItem(key,'1'):localStorage.removeItem(key)}"><summary><span class="goal-label"><span>${esc(g.name)}${g.custom===true?' <span class="tag">Custom</span>':""}</span><span class="goal-count num">${d}/${n}</span></span><div class="bar ${d==n?"ok":""}"><i style="width:${p}%"></i></div></summary>
+ <div class="goal-body">${steps}${g.note?`<p class=m>${esc(g.note)}</p>`:""}${g.src?.length?`<p class=m>Wiki: ${g.src.map(goalWikiSource).join(", ")}</p>`:""}${g.custom===true?'<button type="button" class="goal-action goal-danger goal-remove">Remove goal</button>':""}</div></details>`}).join("")}
+function tog(k,v){if(v)st.manual[k]=1;else delete st.manual[k];stateRevision++;save();render()}
+selectTab(savedTab());
+load();
+setInterval(()=>{load();if(stateDirty&&!saving)save()},REFRESH_MS);
+</script>
+<dialog id="wealth-history" class="wealth-history" aria-labelledby="wealth-history-title">
+ <div class="wealth-history-head">
+  <h2 id="wealth-history-title">Wealth history</h2>
+  <button type="button" class="monitor-refresh" data-wealth-refresh>Refresh</button>
+  <form method="dialog"><button type="submit" class="monitor-refresh" autofocus>Close</button></form>
+ </div>
+ <p>Coins are from recorded bank and carried items. Account worth is an estimate based on GE prices at the time of recording.</p>
+ <div class="wealth-history-filters">
+  <label for="wealth-time-range">Time range</label>
+  <select id="wealth-time-range" aria-controls="wealth-custom-range">
+   <option value="all">All time</option>
+   <option value="24">Last 24 hours</option>
+   <option value="168">Last 7 days</option>
+   <option value="720">Last 30 days</option>
+   <option value="custom">Custom range</option>
+  </select>
+ </div>
+ <form id="wealth-custom-range" class="wealth-history-custom" aria-describedby="wealth-local-time" hidden>
+  <label>Start<input name="start" type="datetime-local" required></label>
+  <label>End<input name="end" type="datetime-local" required></label>
+  <button class="monitor-refresh" type="submit">Apply</button>
+  <small id="wealth-local-time">Times are local to this Mac. The end minute is included.</small>
+ </form>
+ <p role="status" data-wealth-status></p>
+ <div data-wealth-content hidden>
+  <div class="wealth-history-graph" data-wealth-series="cash_gp">
+   <div><h3>Coins</h3><strong class="num"></strong></div>
+   <svg viewBox="0 0 640 104" preserveAspectRatio="none" aria-hidden="true"><path/><line y1="4" y2="100"/><circle r="4"/></svg>
+   <div class="wealth-history-scale"></div>
+  </div>
+  <div class="wealth-history-graph" data-wealth-series="gp">
+   <div><h3>Estimated account worth</h3><strong class="num"></strong></div>
+   <svg viewBox="0 0 640 104" preserveAspectRatio="none" aria-hidden="true"><path/><line y1="4" y2="100"/><circle r="4"/></svg>
+   <div class="wealth-history-scale"></div>
+  </div>
+  <div class="wealth-history-dates"><time></time><time></time></div>
+  <label class="wealth-history-scrub"><span>Recorded capture</span><input type="range" min="0" step="1"><time></time></label>
+ </div>
+</dialog>
+<script src="/assets/wealth-history.js" defer></script>
+<script src="/assets/wiki.js"></script>
+</body>
+</html>

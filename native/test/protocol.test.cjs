@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const base = 'osrs://dashboard';
+const fake = (calls) => ({ async request(...args) {
+  calls.push(args);
+  return {status: 201, body: Buffer.from([0, 0x80, 0xff]), headers: {
+    'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Set-Cookie': 'bad=1',
+    'Access-Control-Allow-Origin': '*',
+  }};
+}});
+
+test('handler maps an exact dashboard route with query and binary response', async () => {
+  const { dashboardHandler } = require('../protocol.cjs');
+  const calls = [];
+  const response = await dashboardHandler(fake(calls))(new Request(base + '/api/wiki?title=a%20b'));
+  assert.deepEqual(calls, [['GET', '/api/wiki?title=a%20b', null]]);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), Uint8Array.of(0, 128, 255));
+});
+
+test('handler only forwards supported method/path pairs and rejects foreign origins', async () => {
+  const { dashboardHandler } = require('../protocol.cjs');
+  const calls = [];
+  const handle = dashboardHandler(fake(calls));
+  for (const [url, options, status] of [
+    ['osrs://other/api/data', {}, 404], [base + ':99/api/data', {}, 404],
+    [base + '/api/unknown', {}, 404], [base + '/osrs-dashboard/desktop_bridge.py', {}, 404],
+    [base + '/api/data', {method: 'POST'}, 405],
+    [base + '/api/state', {method: 'POST', headers: {origin: 'https://other.invalid'}}, 403],
+    [base + '/api/state', {method: 'POST', body: 'hi'}, 415],
+    [base + '/api/state', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{'}, 400],
+    [base + '/api/state', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '"' + 'x'.repeat(262144) + '"'}, 413],
+  ]) assert.equal((await handle(new Request(url, options))).status, status, url);
+  assert.deepEqual(calls, []);
+});
+
+test('handler passes UTF-8 JSON text unchanged, and DELETE accepts a query', async () => {
+  const { dashboardHandler } = require('../protocol.cjs');
+  const calls = [];
+  const handle = dashboardHandler(fake(calls));
+  const body = ' {"title":"Café"} ';
+  await handle(new Request(base + '/api/goals', {method: 'POST', headers: {'content-type': 'application/json; charset=utf-8', origin: base}, body}));
+  await handle(new Request(base + '/api/goals?id=custom-1', {method: 'DELETE'}));
+  assert.deepEqual(calls, [['POST', '/api/goals', body], ['DELETE', '/api/goals?id=custom-1', null]]);
+});
+
+test('handler keeps internal redirects and strips untrusted redirect destinations', async () => {
+  const { dashboardHandler } = require('../protocol.cjs');
+  for (const [location, code] of [['/map/?x=1', 302], ['https://evil.invalid/', 502], ['/api/data', 502]]) {
+    const response = await dashboardHandler({request: () => ({status: 302, headers: {Location: location}, body: Buffer.alloc(0)})})(new Request(base + '/map?x=1'));
+    assert.equal(response.status, code);
+    if (code === 302) assert.equal(response.headers.get('location'), base + location);
+  }
+});
+
+test('navigation and subresource policies only allow dashboard documents, public terrain images, and Wiki external links', () => {
+  const { allowResource, dashboardDocument, wikiLink, TERRAIN } = require('../protocol.cjs');
+  assert.equal(dashboardDocument(base + '/wiki?title=Varrock'), true);
+  assert.equal(dashboardDocument(base + '/api/data'), false);
+  assert.equal(dashboardDocument('file:///etc/hosts'), false);
+  assert.equal(allowResource({url: TERRAIN + '2/0/0/0.png', method: 'GET', resourceType: 'image'}), true);
+  for (const [url, resourceType] of [[TERRAIN + '2/0/0/0.png', 'xhr'], [TERRAIN + '2/0/0/0.png?data=private', 'image'],
+    [TERRAIN.replace('raw.githubusercontent.com', 'other.invalid') + '0.png', 'image'], ['https://127.0.0.1/image.png', 'image']]) {
+    assert.equal(allowResource({url, method: 'GET', resourceType}), false);
+  }
+  assert.equal(wikiLink('https://oldschool.runescape.wiki/w/Varrock#Shops'), true);
+  for (const url of ['http://oldschool.runescape.wiki/w/Varrock', 'https://oldschool.runescape.wiki.evil.invalid/w/Varrock',
+    'https://x@oldschool.runescape.wiki/w/Varrock', 'https://oldschool.runescape.wiki:999/w/Varrock',
+    'https://oldschool.runescape.wiki/w/Special:Redirect', 'https://oldschool.runescape.wiki/w/Varrock?private=1']) assert.equal(wikiLink(url), false);
+});

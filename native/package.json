@@ -1,0 +1,21 @@
+{
+  "name": "osrs-dashboard-native",
+  "productName": "OSRS Dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native shell for the OSRS dashboard",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "test:gui": "node test/smoke.cjs",
+    "package:mac": "node package.cjs darwin",
+    "package:win": "node package.cjs win32 x64"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "yazl": "3.3.1"
+  }
+}

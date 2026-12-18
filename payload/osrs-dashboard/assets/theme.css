@@ -1,0 +1,27 @@
+/* Shared dark Gielinor dashboard and atlas tokens. */
+@font-face {
+  font-family: "RuneScape Plain 11";
+  src: url("/assets/osrs-plain-11.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --bg: #111315;
+  --surface: #191c1e;
+  --raised: #222629;
+  --line: #303639;
+  --text: #ece8de;
+  --muted: #a9ada9;
+  --gold: #e5ba72;
+  --mint: #80d3ad;
+  --warn: #e8ad6a;
+  --radius: 10px;
+  --ui-font: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --heading-font: Georgia, "Times New Roman", serif;
+  --rs-numbers: "RuneScape Plain 11", ui-monospace, monospace;
+}
+.rs-num {font-family: var(--rs-numbers); font-weight: 400; font-variant-numeric: tabular-nums;}
+:focus-visible {outline: 2px solid var(--gold); outline-offset: 3px;}
+[hidden] {display: none !important;}

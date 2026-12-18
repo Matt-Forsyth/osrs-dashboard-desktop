@@ -1,0 +1,22 @@
+name: Desktop checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    strategy:
+      matrix:
+        host: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -B -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs
