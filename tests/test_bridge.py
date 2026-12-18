@@ -44,6 +44,27 @@ def rpc(*args, gilded_ports=()):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_support_settings_are_off_until_opted_in_and_previews_revoke(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            captures = root/'snapshots'
+            captures.mkdir()
+            stamp = datetime.now(timezone.utc).isoformat()
+            (captures/'river_knight.json').write_text(json.dumps({'lastUpdated':stamp,
+                'player':{'username':'River Knight'},'skills':{'ATTACK':{'level':53,'xp':140000}}}),encoding='utf-8')
+            with rpc('--snapshot-dir',captures,'--data-dir',root/'data','--app-version','7.8.9') as send:
+                self.assertEqual(json.loads(send('/api/settings')[1]), {'version':'7.8.9','shareSupport':False})
+                self.assertEqual(send('/api/support/preview','POST','{}')[0]['status'], 403)
+                self.assertEqual(send('/api/settings','POST','{"shareSupport":true}')[0]['status'], 200)
+                meta, data = send('/api/support/preview','POST','{}')
+                self.assertEqual(meta['status'],200)
+                preview = json.loads(data)
+                self.assertEqual(json.loads(preview['report'])['profile']['skills']['Attack']['level'],53)
+                self.assertEqual(send('/api/support/discard','POST',json.dumps({'id':preview['id']}))[0]['status'],200)
+                self.assertEqual(send('/api/support/submit','POST',json.dumps({'id':preview['id']}))[0]['status'],409)
+                self.assertEqual(send('/api/settings','POST','{"shareSupport":false}')[0]['status'],200)
+                self.assertEqual(send('/api/support/submit','POST',json.dumps({'id':preview['id']}))[0]['status'],403)
+
     def test_profile_picture_is_local_validated_and_persists(self):
         def chunk(name, body):
             return struct.pack('>I', len(body)) + name + body + struct.pack('>I', zlib.crc32(name+body))

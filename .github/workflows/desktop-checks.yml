@@ -30,3 +30,8 @@ jobs:
           }
           Expand-Archive $archive 'native/test/fixtures/payload/runtime'
       - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/avatar-format.test.cjs
+      - run: node --test support/cloudflare/gateway.test.mjs
+      - if: runner.os != 'Windows'
+        run: |
+          python -B -W error -m unittest discover -s support/origin -v
+          PYTHON=python node --test support/cloudflare/gateway-origin.test.mjs

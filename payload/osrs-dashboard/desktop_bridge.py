@@ -8,11 +8,13 @@ from os import environ
 from pathlib import Path
 import sys
 from threading import Event, Thread
+from time import monotonic
 from urllib.parse import urlsplit
 
 import history_prices
 import local_wiki
 import profile_avatar
+from support_client import SupportClient, SupportError, ConsentRequired, InvalidPreview, UploadFailed
 from profile_feed import Profile, write_json
 import server as dashboard
 
@@ -20,14 +22,22 @@ import server as dashboard
 ROOT = Path(__file__).resolve().parents[1]
 MAX_BODY = 1024 * 1024
 MAX_FRAME = 8 * MAX_BODY
+STARTED = monotonic()
+DIAGNOSTICS = {'dashboardErrors':0,'invalidFrames':0}
+
+
+def diagnostics():
+    return {'sessionUptimeSeconds':int(monotonic()-STARTED), **DIAGNOSTICS}
 
 
 class PipeRequest(dashboard.H):
     """Adapt the existing registered dashboard handlers without a TCP socket."""
 
-    def __init__(self, path, method, body, profile):
+    def __init__(self, path, method, body, profile, support, version):
         self.path, self.command = path, method
         self.profile = profile
+        self.support = support
+        self.version = version
         self.headers = Message()
         self.headers['Content-Type'] = 'application/json'
         self.headers['Content-Length'] = str(len(body))
@@ -50,6 +60,8 @@ class PipeRequest(dashboard.H):
         return True
 
     def do_GET(self):
+        if self.path == '/api/settings':
+            return self.send(200,json.dumps({'version':self.version,'shareSupport':self.support.enabled}))
         if self.path.partition('?')[0] == '/api/avatar':
             if self.profile.name:
                 try:
@@ -65,6 +77,8 @@ class PipeRequest(dashboard.H):
         super().do_GET()
 
     def do_POST(self):
+        if self.path in ('/api/settings','/api/support/preview','/api/support/submit','/api/support/discard'):
+            return self.handle_support()
         if self.path in ('/api/state', '/api/goals', '/api/avatar') and not self.profile.name:
             return self.send(409, '{"error":"Link a RuneLite character first."}')
         if self.path == '/api/avatar':
@@ -90,6 +104,41 @@ class PipeRequest(dashboard.H):
             return self.send(503, '{"error":"Could not save your checklist progress."}')
         return self.send(200, '{}')
 
+    def handle_support(self):
+        try:
+            payload = json.load(self.rfile)
+            if self.path == '/api/settings':
+                if type(payload) is not dict or set(payload) != {'shareSupport'}:
+                    raise ValueError('Invalid setting')
+                self.support.set_enabled(payload['shareSupport'])
+                result = {'shareSupport':self.support.enabled}
+            elif self.path == '/api/support/preview':
+                if payload != {}:
+                    raise ValueError('Unexpected preview input')
+                preview = self.support.preview()
+                result = {'id':preview.id,'report':preview.text}
+            elif self.path == '/api/support/discard':
+                if type(payload) is not dict or set(payload) != {'id'}:
+                    raise ValueError('Unexpected discard input')
+                self.support.discard(payload['id'])
+                result = {}
+            else:
+                if type(payload) is not dict or set(payload) != {'id'}:
+                    raise ValueError('Unexpected confirmation input')
+                receipt = self.support.submit(payload['id'], confirmed=True)
+                result = {'receipt':receipt}
+        except ConsentRequired as error:
+            return self.send(403,json.dumps({'error':str(error)}))
+        except InvalidPreview as error:
+            return self.send(409,json.dumps({'error':str(error)}))
+        except UploadFailed as error:
+            return self.send(502,json.dumps({'error':str(error)}))
+        except SupportError as error:
+            return self.send(422,json.dumps({'error':str(error)}))
+        except (ValueError,TypeError,RecursionError):
+            return self.send(400,'{"error":"Invalid support settings request."}')
+        return self.send(200,json.dumps(result))
+
     def do_DELETE(self):
         if self.path.partition('?')[0] == '/api/goals' and not self.profile.name:
             return self.send(409, '{"error":"Link a RuneLite character first."}')
@@ -101,7 +150,7 @@ def response(request_id, status, body, headers=None):
             'body': b64encode(body).decode('ascii')}
 
 
-def dispatch(frame, profile):
+def dispatch(frame, profile, support, version):
     if not isinstance(frame, dict):
         return response(None, 400, b'Invalid request.')
     rid, method, path, body = (frame.get(k) for k in ('id', 'method', 'path', 'body'))
@@ -123,10 +172,11 @@ def dispatch(frame, profile):
         return response(rid, 400, b'Invalid request encoding.')
     if len(payload) > MAX_BODY:
         return response(rid, 413, b'Request too large.')
-    request = PipeRequest(path, method, payload, profile)
+    request = PipeRequest(path, method, payload, profile, support, version)
     try:
         {'GET': request.do_GET, 'POST': request.do_POST, 'DELETE': request.do_DELETE}[method]()
     except Exception as error:
+        DIAGNOSTICS['dashboardErrors'] += 1
         print(f'Dashboard request failed: {type(error).__name__}', file=sys.stderr)
         return response(rid, 500, b'Local dashboard request failed.')
     return response(rid, request.status, request.output.getvalue(), request.output_headers)
@@ -174,8 +224,12 @@ def main():
     args.add_argument('--snapshot-dir', type=Path, default=Path.home()/'.runelite/osrs-companion')
     args.add_argument('--data-dir', type=Path, default=default_data_dir())
     args.add_argument('--no-gilded', action='store_true', help='read Character Snapshot only')
+    args.add_argument('--app-version', default='0.0.0')
+    args.add_argument('--offline-support', action='store_true')
     options = args.parse_args()
     profile = configure(options.snapshot_dir, options.data_dir)
+    support = SupportClient(options.app_version, lambda:dashboard.load_character()[0],
+                            allow_transmit=not options.offline_support, diagnostics=diagnostics)
     stop = Event()
     output, sys.stdout = sys.stdout, sys.stderr
     Thread(target=dashboard.activity_recorder, args=(stop,), daemon=True).start()
@@ -190,9 +244,10 @@ def main():
             try:
                 frame = json.loads(line.decode('utf-8'))
             except (ValueError, RecursionError):
+                DIAGNOSTICS['invalidFrames'] += 1
                 reply = response(None, 400, b'Invalid JSON frame.')
             else:
-                reply = dispatch(frame, profile)
+                reply = dispatch(frame, profile, support, options.app_version)
             print(json.dumps(reply, separators=(',', ':')), file=output, flush=True)
     finally:
         stop.set()

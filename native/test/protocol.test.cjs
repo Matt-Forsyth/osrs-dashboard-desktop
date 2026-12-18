@@ -10,6 +10,19 @@ const fake = (calls) => ({ async request(...args) {
   }};
 }});
 
+test('manual update requests stay in the native updater and do not reach Python', async () => {
+  const { dashboardHandler, HOME } = require('../protocol.cjs');
+  let called=0;
+  const handle=dashboardHandler({request:()=>assert.fail('manual update must not call Python')},{checkUpdate:async()=>{called++;return 'current'}});
+  const issue=(body,origin=HOME)=>handle(new Request(`${HOME}/api/check-update`,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body}));
+  assert.equal((await issue('{}','https://foreign.example')).status,403);
+  assert.equal((await issue('{"url":"https://foreign.example"}')).status,400);
+  const result=await issue('{}');
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{status:'current'});
+  assert.equal(called,1);
+});
+
 test('handler maps an exact dashboard route with query and binary response', async () => {
   const { dashboardHandler } = require('../protocol.cjs');
   const calls = [];

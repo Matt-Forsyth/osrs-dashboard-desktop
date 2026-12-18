@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- Added Settings with the installed version and an on-demand signed GitHub update check.
+- Added off-by-default, preview-first support reports with explicit confirmation and a write-only receiver.
+
 ## [0.1.2]
 
 ### Added

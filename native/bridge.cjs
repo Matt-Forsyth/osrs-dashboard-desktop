@@ -14,11 +14,15 @@ function pythonPath(payload, platform = process.platform, exists = existsSync) {
   return exists(bundled) ? bundled : '/usr/bin/python3';
 }
 
-function startBridge(payload, {timeoutMs = 180_000, env = process.env, isolated} = {}) {
+function startBridge(payload, {timeoutMs = 180_000, env = process.env, isolated, version} = {}) {
   const cwd = path.join(payload, 'osrs-dashboard');
   const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !/^PYTHON/i.test(key)));
   childEnv.PYTHONNOUSERSITE = '1';
   const args = ['-B', '-X', 'utf8', path.join(cwd, 'desktop_bridge.py')];
+  if (version) {
+    args.push('--app-version', version);
+    if(isolated) args.push('--offline-support');
+  }
   if (isolated) {
     args.push('--data-dir', isolated.data, '--snapshot-dir', isolated.snapshot);
     if (isolated.home) {

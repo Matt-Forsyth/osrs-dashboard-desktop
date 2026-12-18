@@ -7,6 +7,7 @@
 <link rel="icon" type="image/png" href="/assets/skill-icons/overall.png">
 <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="/assets/dashboard.css">
+<link rel="stylesheet" href="/assets/settings.css">
 <link rel="stylesheet" href="/assets/items.css">
 <link rel="stylesheet" href="/assets/wiki.css">
 <style>
@@ -72,6 +73,7 @@
   </nav>
   <div class="monitor-actions">
    <button id="wiki-open" type="button" class="monitor-refresh" aria-haspopup="dialog" aria-controls="wiki-reader">Wiki</button>
+   <button id="settings-open" type="button" class="monitor-refresh" aria-haspopup="dialog" aria-controls="osrs-settings">Settings</button>
    <button type="button" class="monitor-refresh" onclick="load()"><span aria-hidden="true">↻</span> Reload</button>
   </div>
  </div>
@@ -808,6 +810,7 @@ setInterval(()=>{load();if(stateDirty&&!saving)save()},REFRESH_MS);
 <script src="/assets/wealth-history.js" defer></script>
 <script src="/assets/avatar-format.js" defer></script>
 <script src="/assets/avatar.js" defer></script>
+<script src="/assets/settings.js" defer></script>
 <script src="/assets/wiki.js"></script>
 </body>
 </html>

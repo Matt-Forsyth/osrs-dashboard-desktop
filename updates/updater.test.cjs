@@ -75,6 +75,27 @@ test('Electron entry point does not check for updates in development', async () 
   assert.equal(await startUpdates({ app: { isPackaged: false, whenReady } }), 'disabled');
 });
 
+test('manual update checks retry and share any in-progress startup check', async () => {
+  const {createUpdateController} = require('./updater.cjs');
+  let calls = 0;
+  const finishes = [];
+  const run = createUpdateController(() => new Promise(resolve => {calls++; finishes.push(resolve);}));
+  const first = run();
+  const same = run({manual:true});
+  await Promise.resolve();
+  assert.equal(calls,1);
+  finishes.shift()('current');
+  assert.equal(await first,'current');
+  assert.equal(await same,'current');
+  assert.equal(await run(),'current');
+  assert.equal(calls,1);
+  const second = run({manual:true});
+  await Promise.resolve();
+  assert.equal(calls,2);
+  finishes.shift()('unavailable');
+  assert.equal(await second,'unavailable');
+});
+
 test('the shipped update channel is public GitHub with no mirror', () => {
   const config = require('./update-config.json');
   assert.equal(config.source, 'github');

@@ -93,15 +93,16 @@ function startupFailure() {
   app.quit();
 }
 
-function startOptionalUpdates() {
-  if (!app.isPackaged || isolated) return;
+async function checkUpdates(manual=false) {
+  if (!app.isPackaged || isolated) return 'disabled';
   const file = path.join(__dirname, '../updates/updater.cjs');
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) return 'disabled';
   try {
     // The updater is a trusted packaged module; it has no renderer interface.
     const { startUpdates } = require(file);
-    if (typeof startUpdates === 'function') Promise.resolve(startUpdates({app, dialog})).catch(updateWarning);
+    if (typeof startUpdates === 'function') return await startUpdates({app, dialog, manual});
   } catch { updateWarning(); }
+  return 'unavailable';
 }
 
 function updateWarning() { console.warn('OSRS Dashboard could not start update checks.'); }
@@ -120,10 +121,11 @@ const ready = primary ? app.whenReady().then(async () => {
   dashboardSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));
   dashboardSession.on('will-download', event => event.preventDefault());
   dashboardSession.webRequest.onBeforeRequest((details, callback) => callback({cancel: !allowResource(details)}));
-  bridge = startBridge(payload, {isolated});
-  dashboardSession.protocol.handle('osrs', dashboardHandler(bridge));
+  const version = app.isPackaged ? app.getVersion() : require('./package.json').version;
+  bridge = startBridge(payload, {isolated,version});
+  dashboardSession.protocol.handle('osrs', dashboardHandler(bridge,{checkUpdate:()=>checkUpdates(true)}));
   const win = await createWindow();
-  startOptionalUpdates();
+  void checkUpdates();
   return win;
 }) : Promise.resolve(null);
 

@@ -241,23 +241,29 @@ async function runUpdateCheck({ app, dialog, shell, platform, arch, config, fetc
   }
 }
 
-let startupCheck;
-
-async function startUpdates({ app, dialog }) {
-  if (!app.isPackaged || (process.platform !== 'win32' && process.platform !== 'darwin')) return 'disabled';
-  if (!startupCheck) {
-    startupCheck = (async () => {
-      const config = require('./update-config.json');
-      if (config?.enabled !== true) return 'disabled';
-      await app.whenReady();
-      return runUpdateCheck({ app, dialog, shell: require('electron').shell, config,
-        platform: process.platform, arch: process.arch, fetch: globalThis.fetch, warn: console.warn });
-    })().catch(() => {
-      console.warn('OSRS Dashboard update check: startup configuration unavailable');
-      return 'unavailable';
-    });
-  }
-  return startupCheck;
+function createUpdateController(check) {
+  let first, pending;
+  return ({manual=false, ...options}={}) => {
+    if (pending) return pending;
+    if (!manual && first) return first;
+    pending = Promise.resolve().then(() => check(options)).finally(() => { pending = undefined; });
+    first ??= pending;
+    return pending;
+  };
 }
 
-module.exports = { startUpdates, runUpdateCheck, validateManifest };
+const startUpdates = createUpdateController(async ({app, dialog}) => {
+  if (!app.isPackaged || (process.platform !== 'win32' && process.platform !== 'darwin')) return 'disabled';
+  try {
+    const config = require('./update-config.json');
+    if (config?.enabled !== true) return 'disabled';
+    await app.whenReady();
+    return await runUpdateCheck({ app, dialog, shell: require('electron').shell, config,
+      platform: process.platform, arch: process.arch, fetch: globalThis.fetch, warn: console.warn });
+  } catch {
+    console.warn('OSRS Dashboard update check: configuration unavailable');
+    return 'unavailable';
+  }
+});
+
+module.exports = { startUpdates, runUpdateCheck, validateManifest, createUpdateController };

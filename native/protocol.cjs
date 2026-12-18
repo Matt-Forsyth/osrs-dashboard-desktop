@@ -4,13 +4,13 @@ const HOME = 'osrs://dashboard';
 const TERRAIN = 'https://raw.githubusercontent.com/JoeGandy/RSMap/93d43271e61d2ab8c4e4dbad434087f2bfad35b9/public/tiles/';
 const DOCUMENTS = new Set(['/', '/wiki', '/wiki/', '/map', '/map/', '/map/index.html']);
 const GET = new Set([
-  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history', '/api/avatar',
+  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history', '/api/avatar', '/api/settings',
   '/map/api/markers', '/map/api/location', '/map/api/tiles', '/map/api/route', '/map/api/heatmap',
   '/map/world-labels.json', '/map/app.js', '/map/map.js', '/map/style.css', '/map/styles.css',
   '/assets/theme.css', '/assets/dashboard.css', '/assets/wealth-history.js', '/assets/items.css',
-  '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf', '/assets/avatar.js', '/assets/avatar-format.js',
+  '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf', '/assets/avatar.js', '/assets/avatar-format.js', '/assets/settings.js', '/assets/settings.css',
 ]);
-const POST = new Set(['/api/goals', '/api/state', '/api/avatar']);
+const POST = new Set(['/api/goals', '/api/state', '/api/avatar', '/api/check-update', '/api/settings', '/api/support/preview', '/api/support/submit', '/api/support/discard']);
 const MAX_JSON = 256 * 1024;
 const CSP = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
@@ -81,7 +81,7 @@ async function jsonBody(request) {
   } finally { reader.releaseLock(); }
 }
 
-function dashboardHandler(bridge) {
+function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled'}={}) {
   return async (request) => {
     const url = dashboardURL(request.url);
     if (!url) return problem(404, 'Unknown dashboard origin.');
@@ -103,6 +103,12 @@ function dashboardHandler(bridge) {
       return problem(405, 'Unsupported dashboard method.');
     }
     try {
+      if (pathname === '/api/check-update') {
+        if (url.search || !/^\{\s*\}$/.test(body.trim())) return problem(400,'Expected an empty update request.');
+        const headers = responseHeaders();
+        headers.set('Content-Type','application/json; charset=utf-8');
+        return new Response(JSON.stringify({status:await checkUpdate()}),{status:200,headers});
+      }
       const reply = await bridge.request(method, pathname + url.search, body);
       const headers = responseHeaders();
       for (const [name, value] of new Headers(reply.headers)) {

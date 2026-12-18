@@ -1,0 +1,103 @@
+/* Scoped to the Settings dialog; shares the dashboard's dark theme tokens. */
+#osrs-settings {
+  box-sizing: border-box;
+  width: min(590px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100% - 24px);
+  margin: auto;
+  padding: clamp(14px, 3vw, 22px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line, #303639);
+  border-radius: var(--radius, 10px);
+  background: var(--surface, #191c1e);
+  color: var(--text, #ece8de);
+  color-scheme: dark;
+  font: 14px/1.45 var(--ui-font, 'Segoe UI', sans-serif);
+  overflow-wrap: anywhere;
+}
+#osrs-settings::backdrop { background: rgb(0 0 0 / 65%); }
+#osrs-settings [hidden] { display: none !important; }
+#osrs-settings :focus-visible {
+  outline: 2px solid var(--gold, #e5ba72);
+  outline-offset: 3px;
+}
+#osrs-settings .osrs-settings-header,
+#osrs-settings .osrs-settings-row,
+#osrs-settings .osrs-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+#osrs-settings .osrs-settings-header,
+#osrs-settings .osrs-settings-row { justify-content: space-between; }
+#osrs-settings-title { margin: 0; font: 400 24px/1.15 var(--heading-font, Georgia, serif); }
+#osrs-settings .osrs-settings-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #303639);
+}
+#osrs-settings h3, #osrs-settings h4 { margin: 0; font-size: 15px; font-weight: 650; }
+#osrs-settings p { margin: 3px 0 0; color: var(--muted, #a9ada9); text-wrap: pretty; }
+#osrs-settings .osrs-settings-status:not(:empty) { margin-top: 8px; color: var(--gold, #e5ba72); }
+#osrs-settings .osrs-settings-status:empty { margin: 0; }
+#osrs-settings-version { color: var(--text, #ece8de); font-variant-numeric: tabular-nums; }
+#osrs-settings .osrs-settings-opt-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  font-weight: 600;
+}
+#osrs-settings .osrs-settings-opt-in input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--gold, #e5ba72);
+}
+#osrs-settings .osrs-settings-actions:has(button:not([hidden])) { margin-top: 10px; }
+#osrs-settings button {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--line, #303639);
+  border-radius: var(--radius, 10px);
+  background: var(--raised, #222629);
+  color: var(--text, #ece8de);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+#osrs-settings button:enabled:hover { border-color: var(--gold, #e5ba72); }
+#osrs-settings button:disabled { opacity: .6; cursor: default; }
+#osrs-settings .osrs-settings-preview {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #303639);
+}
+#osrs-settings-report {
+  max-height: clamp(112px, 21vh, 240px);
+  margin-block: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--line, #303639);
+  border-radius: var(--radius, 10px);
+  background: var(--bg, #111315);
+}
+#osrs-settings-report pre {
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  font: 12px/1.5 ui-monospace, monospace;
+}
+#osrs-settings .osrs-settings-preview .osrs-settings-actions { justify-content: flex-end; }
+#osrs-settings #osrs-settings-send {
+  border-color: var(--gold, #e5ba72);
+  color: var(--gold, #e5ba72);
+}
+#osrs-settings #osrs-settings-send:enabled:hover { background: var(--bg, #111315); }

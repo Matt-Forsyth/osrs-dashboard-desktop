@@ -90,6 +90,28 @@ if (process.argv.includes('--assert-secondary')) {
     assert.equal(restored, saved.src);
     assert.ok(fs.existsSync(path.join(isolated, 'dashboard/avatar.png')));
     console.log('PASS: clicking the portrait invokes the picker; selected image renders, stays local, and survives reload');
+    const settings = await wc.executeJavaScript(`(async()=>{
+      const get=id=>document.getElementById('osrs-settings-'+id);
+      const wait=async check=>{for(let i=0;i<80;i++){if(check())return;await new Promise(r=>setTimeout(r,80));}throw Error('Settings did not settle');};
+      document.getElementById('settings-open').click();
+      await wait(()=>!get('share').disabled);
+      const off=!get('share').checked;
+      get('update').click();
+      await wait(()=>get('update-status').textContent.includes('unavailable in this run'));
+      get('share').click();
+      await wait(()=>!get('review').hidden);
+      get('review').click();
+      await wait(()=>!get('send').hidden);
+      const report=JSON.parse(get('report').querySelector('pre').textContent);
+      get('cancel').click();
+      await wait(()=>get('report').hidden&&!get('share').disabled);
+      get('share').click();
+      await wait(()=>!get('share').disabled&&!get('share').checked);
+      get('close').click();
+      return {version:get('version').textContent,off,schema:report.schema};
+    })()`);
+    assert.deepEqual(settings,{version:require('../package.json').version,off:true,schema:1});
+    console.log('PASS: Settings shows the installed version, invokes the manual updater and previews/cancels an opted-in support report offline');
   }
   await wc.executeJavaScript(`void window.open('https://oldschool.runescape.wiki/w/Varrock');
     void window.open('https://example.invalid/'); void window.open('osrs://dashboard/wiki');`);

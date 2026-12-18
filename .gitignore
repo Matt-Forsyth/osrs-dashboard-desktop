@@ -18,3 +18,4 @@ payload/osrs-wiki/*.db*
 **/custom-goals.json
 **/ge-latest.json
 **/avatar.png
+support/cloudflare/wrangler.json
