@@ -69,11 +69,18 @@ test('supports a signed Windows portable ZIP with consent before opening it', as
   assert.ok(f.opened[0].file.endsWith('.zip'));
 });
 
-test('Electron entry point skips the disabled template and never waits on dev builds', async () => {
+test('Electron entry point does not check for updates in development', async () => {
   const { startUpdates } = require('./updater.cjs');
   const whenReady = () => assert.fail('inactive build must not wait or require Electron');
   assert.equal(await startUpdates({ app: { isPackaged: false, whenReady } }), 'disabled');
-  assert.equal(await startUpdates({ app: { isPackaged: true, whenReady } }), 'disabled');
+});
+
+test('the shipped update channel is public GitHub with no mirror', () => {
+  const config = require('./update-config.json');
+  assert.equal(config.source, 'github');
+  assert.equal(config.enabled, true);
+  assert.equal(config.mirrorBase, null);
+  assert.equal(Buffer.from(config.publicKeySpkiBase64, 'base64').length, 44);
 });
 
 test('macOS uses a signed universal DMG served via the GitHub CDN', async t => {

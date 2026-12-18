@@ -1,6 +1,6 @@
 {
-  "enabled": false,
-  "source": "tailscale",
+  "enabled": true,
+  "source": "github",
   "mirrorBase": null,
-  "publicKeySpkiBase64": null
+  "publicKeySpkiBase64": "MCowBQYDK2VwAyEAr1qPf3Gb1RLusvAVKPtl1TYse39v2y36hut4KQU1kWo="
 }

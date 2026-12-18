@@ -19,4 +19,4 @@ python3 scripts/stage_payload.py --target win32 --runtime /path/to/python-3.14.1
 python3 scripts/stage_payload.py --target darwin --runtime /path/to/relocatable-python --wiki /path/to/wiki.db --output /path/to/new-macos-payload
 ```
 
-See [native build instructions](native/README.md), [release and update instructions](updates/README.md), and `NOTICE.txt` for data and asset credits. Releases check for newer signed packages at startup; approving a download and extracting or installing the update are manual. Private releases can be mirrored over Tailscale without embedding GitHub credentials in either app.
+See [native build instructions](native/README.md), [release and update instructions](updates/README.md), and `NOTICE.txt` for data and asset credits. Releases check GitHub for newer signed packages at startup, without credentials or a separate host. Approving a download and extracting or installing the update are manual.

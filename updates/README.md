@@ -10,7 +10,7 @@ Native Electron `autoUpdater` isn't used: its validated installer formats and si
 
 ## Build configuration
 
-The checked-in configuration is disabled. Put the **public** key in a separate build-input JSON file and set `OSRS_UPDATE_CONFIG` to its absolute path when packaging; never package the private key. No runtime fallback is attempted if the selected source is unavailable.
+The checked-in configuration enables public GitHub Releases. No Tailscale/local host or GitHub credentials are required for released apps. For a separate, private deployment, put the **public** key in a separate build-input JSON file and set `OSRS_UPDATE_CONFIG` to its absolute path when packaging; never package the private key. No runtime fallback is attempted if the selected source is unavailable.
 
 Private GitHub repo, via Tailscale (example IP; substitute the actual mirror):
 
