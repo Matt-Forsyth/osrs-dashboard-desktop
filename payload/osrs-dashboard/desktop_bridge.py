@@ -30,6 +30,19 @@ def diagnostics():
     return {'sessionUptimeSeconds':int(monotonic()-STARTED), **DIAGNOSTICS}
 
 
+def support_preferences(profile):
+    return profile.pin.parent/'support-preferences.json'
+
+
+def support_preference_enabled(profile):
+    try:
+        with support_preferences(profile).open('rb') as handle:
+            data = json.loads(handle.read(4097))
+        return type(data) is dict and data.keys() == {'shareSupport'} and data['shareSupport'] is True
+    except (OSError,ValueError,RecursionError):
+        return False
+
+
 class PipeRequest(dashboard.H):
     """Adapt the existing registered dashboard handlers without a TCP socket."""
 
@@ -108,9 +121,15 @@ class PipeRequest(dashboard.H):
         try:
             payload = json.load(self.rfile)
             if self.path == '/api/settings':
-                if type(payload) is not dict or set(payload) != {'shareSupport'}:
+                if type(payload) is not dict or set(payload) != {'shareSupport'} or type(payload['shareSupport']) is not bool:
                     raise ValueError('Invalid setting')
-                self.support.set_enabled(payload['shareSupport'])
+                preference = support_preferences(self.profile)
+                if payload['shareSupport']:
+                    write_json(preference,{'shareSupport':True})
+                    self.support.set_enabled(True)
+                else:
+                    self.support.set_enabled(False)
+                    preference.unlink(missing_ok=True)
                 result = {'shareSupport':self.support.enabled}
             elif self.path == '/api/support/preview':
                 if payload != {}:
@@ -135,6 +154,8 @@ class PipeRequest(dashboard.H):
             return self.send(502,json.dumps({'error':str(error)}))
         except SupportError as error:
             return self.send(422,json.dumps({'error':str(error)}))
+        except OSError:
+            return self.send(503,'{"error":"Could not save your support preferences."}')
         except (ValueError,TypeError,RecursionError):
             return self.send(400,'{"error":"Invalid support settings request."}')
         return self.send(200,json.dumps(result))
@@ -230,6 +251,7 @@ def main():
     profile = configure(options.snapshot_dir, options.data_dir)
     support = SupportClient(options.app_version, lambda:dashboard.load_character()[0],
                             allow_transmit=not options.offline_support, diagnostics=diagnostics)
+    support.set_enabled(support_preference_enabled(profile))
     stop = Event()
     output, sys.stdout = sys.stdout, sys.stderr
     Thread(target=dashboard.activity_recorder, args=(stop,), daemon=True).start()

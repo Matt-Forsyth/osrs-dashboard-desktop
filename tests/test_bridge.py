@@ -65,6 +65,29 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(send('/api/settings','POST','{"shareSupport":false}')[0]['status'],200)
                 self.assertEqual(send('/api/support/submit','POST',json.dumps({'id':preview['id']}))[0]['status'],403)
 
+    def test_support_opt_in_survives_restart_but_preview_does_not(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            snap, state = root/'snapshots', root/'data'
+            snap.mkdir()
+            stamp = datetime.now(timezone.utc).isoformat()
+            (snap/'river_knight.json').write_text(json.dumps({'lastUpdated':stamp,
+                'player':{'username':'River Knight'}}),encoding='utf-8')
+            args = ('--snapshot-dir',snap,'--data-dir',state)
+            with rpc(*args) as send:
+                self.assertFalse(json.loads(send('/api/settings')[1])['shareSupport'])
+                self.assertEqual(send('/api/settings','POST','{"shareSupport":true}')[0]['status'],200)
+                prior = json.loads(send('/api/support/preview','POST','{}')[1])
+            with rpc(*args) as send:
+                self.assertTrue(json.loads(send('/api/settings')[1])['shareSupport'])
+                self.assertEqual(send('/api/support/submit','POST',json.dumps({'id':prior['id']}))[0]['status'],409)
+                self.assertEqual(send('/api/settings','POST','{"shareSupport":false}')[0]['status'],200)
+            with rpc(*args) as send:
+                self.assertFalse(json.loads(send('/api/settings')[1])['shareSupport'])
+            (state/'support-preferences.json').write_text('{"shareSupport":"true"}',encoding='utf-8')
+            with rpc(*args) as send:
+                self.assertFalse(json.loads(send('/api/settings')[1])['shareSupport'])
+
     def test_profile_picture_is_local_validated_and_persists(self):
         def chunk(name, body):
             return struct.pack('>I', len(body)) + name + body + struct.pack('>I', zlib.crc32(name+body))
@@ -176,6 +199,18 @@ class BridgeTests(unittest.TestCase):
                 result = send('/api/state', 'POST', '{"manual":{"test:0":true}}')[0]
                 self.assertEqual(result['status'], 200)
                 self.assertEqual(json.loads((state/'state.json').read_text())['manual'], {'test:0': True})
+
+    def test_map_omits_requested_intro_and_coverage_without_removing_controls(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            with rpc('--snapshot-dir', root/'empty', '--data-dir', root/'data') as send:
+                status, markup = send('/map/')
+                self.assertEqual(status['status'],200)
+                for removed in ('Data coverage','The RSMap terrain snapshot omits map icons','Routes use the backend',
+                                'Where are you going?','The route starts from your character'):
+                    self.assertNotIn(removed, markup.decode('utf-8'))
+                for control in (b'id="route-form"',b'id="route-status"',b'id="end-x"',b'id="find-route"',b'id="search"'):
+                    self.assertIn(control,markup)
 
     def test_commands_cannot_request_remote_urls_or_arbitrary_files(self):
         with TemporaryDirectory() as temp:

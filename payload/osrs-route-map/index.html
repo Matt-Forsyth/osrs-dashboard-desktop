@@ -99,6 +99,7 @@ canvas.dragging{cursor:grabbing}
 .route-options[open] summary{margin-bottom:5px}
 #swap{margin-top:6px}
 .status{margin-top:8px;font-size:13px;color:var(--atlas-muted)}
+#route-status:empty{margin-top:0}
 .status.error,#location-status[data-state=stale],#location-status[data-state=instanced]{color:var(--atlas-warn)}
 #location-status[data-state=live]{color:var(--atlas-teal)}
 .location-row{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-top:6px}
@@ -125,7 +126,7 @@ canvas.dragging{cursor:grabbing}
 .selection p{font-size:12px;color:var(--atlas-muted);margin:4px 0 7px}
 .selection .quest-wiki{display:flex;align-items:center;justify-content:center;min-height:44px;margin:0 0 7px;padding:6px 10px;border-radius:var(--atlas-radius);background:var(--atlas-brass);color:var(--atlas-bg);font-weight:700;text-decoration:none}
 .selection .quest-wiki:hover{background:color-mix(in srgb,var(--atlas-brass),white 16%);text-decoration:underline}
-.coverage p{color:var(--atlas-muted);font-size:12px;margin-top:5px}
+
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--atlas-muted)}
 .legend i{display:inline-block;vertical-align:middle;width:14px;border-top:3px solid var(--atlas-brass);margin-right:4px}
 .legend .jump{border-top:2px dashed var(--atlas-jump)}
@@ -180,9 +181,8 @@ canvas.dragging{cursor:grabbing}
 <div class="map-footer"><span id="coordinates">—</span><span id="source-status">Loading map…</span><span id="agent-pin-status" role="status" aria-atomic="true"></span><a href="https://github.com/JoeGandy/RSMap" target="_blank" rel="noopener">RSMap terrain · Aug 2026</a></div>
 </div>
 <aside id="route-controls" tabindex="-1" aria-label="Map and route controls">
-<section aria-labelledby="route-title">
+<section aria-label="Route planner">
 <div class="eyebrow">Route planner</div>
-<div class="section-head"><h2 id="route-title">Where are you going?</h2></div>
 <form id="route-form">
 <div class="location-row"><p id="location-status" class="status" role="status">Checking your character’s location…</p></div>
 <details class="route-options" id="manual-start"><summary>Set a different start</summary>
@@ -196,7 +196,7 @@ canvas.dragging{cursor:grabbing}
 <small id="transport-help">Routes omit unverified unlocks. Paid routes show how much to bring; carried teleports need a fresh RuneLite capture.</small>
 <button class="primary" id="find-route" type="submit">Find route</button>
 </form>
-<div id="route-status" class="status" role="status">Choose a destination. The route starts from your character’s live location.</div>
+<div id="route-status" class="status" role="status"></div>
 <div id="route-result" hidden><div class="route-actions"><strong id="distance"></strong><button id="fit-route" type="button">Fit route</button><button id="clear-route" type="button">Clear route</button></div><p id="fare-warning" class="status" role="status" hidden></p><label class="check"><input type="checkbox" id="show-route-icons"> Show other map icons</label><div class="legend"><span><i></i>Walk</span><span><i class="jump"></i>Transport</span></div><ol class="steps" id="segments" hidden></ol></div>
 </section>
 <section aria-labelledby="markers-title">
@@ -207,7 +207,7 @@ canvas.dragging{cursor:grabbing}
 <div class="selection" id="selection" hidden><strong id="selection-name"></strong><p id="selection-coords"></p><a id="quest-wiki" class="quest-wiki" hidden>Open local Wiki</a><button id="marker-start" type="button" hidden>Use as start</button></div>
 <ul id="marker-list" class="marker-list" aria-label="Matching landmarks"></ul><button id="more-markers" type="button" hidden>Show more</button>
 </section>
-<section class="coverage" aria-labelledby="coverage-title"><h2 id="coverage-title">Data coverage</h2><p>The RSMap terrain snapshot omits map icons and may not show recent game changes. It is a visual reference, not a guarantee of walkability. Collision tiles show routing data where available; blank regions are not verified. The marker list is not a complete index of the game.</p><p>Routes use the backend’s modeled paths and transport. Check quest, level, item and unlock requirements in-game. Walking tiles are not travel time.</p></section>
+
 </aside>
 </main>
 <script>
@@ -320,7 +320,7 @@ function invalidateRoute() {
   route = null;
   $('find-route').disabled = false;
   $('route-result').hidden = true;
-  status($('manual-start').open ? 'Set your manual start and destination.' : 'Choose a destination.');
+  status($('manual-start').open ? 'Set your manual start and destination.' : '');
   repaint();
 }
 function setPick(name) {
@@ -884,7 +884,7 @@ function showRoute(data,start,end,usedSavedLocation) {
 async function findRoute(waitForLocation = false) {
   const start = getEndpoint('start'), end = getEndpoint('end');
   const manual = $('manual-start').open;
-  if (!end) return status('Choose a destination.',true);
+  if (!end) return status('Select a destination first.',true);
   if (!start) {
     routeWhenLocated = waitForLocation && !manual;
     return status(manual ? 'Enter a valid manual start.' : 'Destination set. Waiting for a usable location. You can set a different start.',true);

@@ -60,6 +60,24 @@ if (process.argv.includes('--assert-secondary')) {
   })()`);
   assert.deepEqual(dimensions, [256, 256]);
   if (real) {
+    const mapRoute = await wc.executeJavaScript(`(async()=>{
+      const doc=document.querySelector('#map-frame').contentDocument;
+      const get=id=>doc.getElementById(id);
+      const copy=doc.body.innerText;
+      if(/Data coverage|Where are you going\?|The route starts from your character/.test(copy)) throw Error('Removed map text is still visible');
+      if(get('route-status').textContent.trim()) throw Error('Idle route status is not blank');
+      const manual=get('manual-start');
+      await new Promise(resolve=>{manual.addEventListener('toggle',resolve,{once:true}); manual.open=true;});
+      for (const [id,value] of [['start-x',3212],['start-y',3218],['end-x',3215],['end-y',3218]]) get(id).value=value;
+      get('find-route').click();
+      for(let i=0;i<80;i++){
+        if(!get('route-result').hidden) return get('distance').textContent;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      throw Error('Manual route did not finish: '+get('route-status').textContent);
+    })()`);
+    assert.match(mapRoute,/walk/i);
+    console.log('PASS: Route Map omits the introduction and coverage block; a real manual route still works');
     const snapshot = path.join(isolated, 'home/.runelite/osrs-companion/river_knight.json');
     fs.writeFileSync(snapshot, JSON.stringify({lastUpdated:new Date().toISOString(),player:{username:'River Knight'}}));
     const saved = await wc.executeJavaScript(`(async () => {

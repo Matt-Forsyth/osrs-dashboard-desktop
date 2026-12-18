@@ -28,7 +28,7 @@
         <input id="osrs-settings-share" type="checkbox" aria-describedby="osrs-settings-consent" disabled>
         Allow manual support reports
       </label>
-      <p id="osrs-settings-consent">Off by default and resets when you quit. Preview selected game progress, item counts, and app diagnostics before choosing whether to send. Credentials, account files, and raw RuneLite logs are excluded.</p>
+      <p id="osrs-settings-consent">Off by default. Your choice is saved on this device. Preview selected game progress, item counts, and app diagnostics before choosing whether to send. Credentials, account files, and raw RuneLite logs are excluded.</p>
       <div class="osrs-settings-actions">
         <button id="osrs-settings-reload" type="button" hidden>Reload settings</button>
         <button id="osrs-settings-review" type="button" hidden>Review Support Report</button>

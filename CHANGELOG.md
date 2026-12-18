@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.4]
+
+### Changed
+- Removed the Route Map introduction and Data coverage block; routing controls and status feedback are unchanged.
+- Remembered the support diagnostics opt-in across restarts without sharing reports automatically.
+
+## [0.1.3]
+
 ### Added
 - Added Settings with the installed version and an on-demand signed GitHub update check.
 - Added off-by-default, preview-first support reports with explicit confirmation and a write-only receiver.
