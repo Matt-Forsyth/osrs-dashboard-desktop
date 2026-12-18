@@ -2,9 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, dialog, Menu, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, protocol, safeStorage, session, shell } = require('electron');
 const { startBridge } = require('./bridge.cjs');
 const { HOME, dashboardDocument, wikiLink, allowResource, dashboardHandler } = require('./protocol.cjs');
+const {createAgent, AgentError} = require('./agent.cjs');
+const {copilot} = require('./agent-copilot.cjs');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'osrs', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
@@ -17,6 +19,11 @@ let dashboardSession;
 let bridge;
 let window;
 let quitting = false;
+let pendingInstall;
+let installing = false;
+let restartForUpdate = false;
+let promptingUpdate = false;
+let installerJobPrune;
 
 function isolatedProfile(args) {
   const flag = '--isolated-profile=';
@@ -93,19 +100,78 @@ function startupFailure() {
   app.quit();
 }
 
+function privateTrialEndpoint() {
+  if (!app.isPackaged || isolated) return undefined;
+  try { return fs.readFileSync(path.join(__dirname,'internal-agent-trial'),'utf8').trim(); }
+  catch { return undefined; }
+}
+
 async function checkUpdates(manual=false) {
-  if (!app.isPackaged || isolated) return 'disabled';
+  if (!app.isPackaged || isolated || privateTrialEndpoint()) return 'disabled';
+  if(pendingInstall){ if(manual) void offerInstall(); return 'install-ready'; }
   const file = path.join(__dirname, '../updates/updater.cjs');
   if (!fs.existsSync(file)) return 'disabled';
   try {
     // The updater is a trusted packaged module; it has no renderer interface.
     const { startUpdates } = require(file);
-    if (typeof startUpdates === 'function') return await startUpdates({app, dialog, manual});
+    if (typeof startUpdates === 'function') {
+      const {prepareJob,pruneInstallerJobs,ensureWindowsRecoveryShortcut}=require('../updates/installer.cjs');
+      // Finish the one startup sweep before any check can stage an active job.
+      await (installerJobPrune ??= pruneInstallerJobs(app.getPath('userData')));
+      // Ad-hoc macOS bundles cannot pass Gatekeeper after a quarantined update.
+      const install = process.platform === 'win32' ? async details=>{
+        if(!await ensureWindowsRecoveryShortcut({app,shell,version:app.getVersion(),resources:process.resourcesPath})){
+          throw new Error('Windows recovery shortcut is unavailable.');
+        }
+        pendingInstall=await prepareJob(details,{resources:process.resourcesPath,current:app.getVersion()});
+      } : undefined;
+      const status = await startUpdates({app, dialog, manual, install});
+      if(status==='install-ready' && !quitting) void offerInstall();
+      return status;
+    }
   } catch { updateWarning(); }
   return 'unavailable';
 }
 
 function updateWarning() { console.warn('OSRS Dashboard could not start update checks.'); }
+
+async function offerInstall(){
+  if(!pendingInstall || promptingUpdate || installing || quitting) return;
+  promptingUpdate=true;
+  try{
+    const choice=await dialog.showMessageBox({type:'info',title:'OSRS Dashboard Update',
+      message:`OSRS Dashboard ${pendingInstall.version} is ready to install.`,
+      detail:'Restart to apply the verified update. Your character data and settings stay in place.',
+      buttons:['Restart and install','Later'],defaultId:0,cancelId:1,noLink:true});
+    if(choice.response===0 && pendingInstall && !installing){restartForUpdate=true;app.quit();}
+  }catch{ updateWarning(); }
+  finally{promptingUpdate=false;}
+}
+
+async function closeForUpdate(event){
+  if(pendingInstall && restartForUpdate){
+    event.preventDefault();
+    if(installing) return;
+    installing=true;
+    const job=pendingInstall;
+    let prepared=false;
+    try{
+      const {startInstaller}=require('../updates/installer.cjs');
+      await startInstaller(job,true);
+      prepared=true;
+    }catch{
+      dialog.showErrorBox('OSRS Dashboard Update','The update could not be prepared. Your app was not replaced. Check for updates again or download the release from GitHub.');
+    }finally{
+      pendingInstall=undefined;
+      installing=false;
+      restartForUpdate=false;
+    }
+    if(prepared) app.quit();
+    return;
+  }
+  quitting=true;
+  bridge?.close();
+}
 
 const ready = primary ? app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('com.forsythdevelopment.osrsdashboard');
@@ -123,8 +189,18 @@ const ready = primary ? app.whenReady().then(async () => {
   dashboardSession.webRequest.onBeforeRequest((details, callback) => callback({cancel: !allowResource(details)}));
   const version = app.isPackaged ? app.getVersion() : require('./package.json').version;
   bridge = startBridge(payload, {isolated,version});
-  dashboardSession.protocol.handle('osrs', dashboardHandler(bridge,{checkUpdate:()=>checkUpdates(true)}));
+  const agent = createAgent({directory:app.getPath('userData'),safeStorage,copilot:isolated?undefined:copilot,
+    internalTrialEndpoint:privateTrialEndpoint()});
+  dashboardSession.protocol.handle('osrs', dashboardHandler(bridge,{checkUpdate:()=>checkUpdates(true),agent,AgentError}));
   const win = await createWindow();
+  if(app.isPackaged){
+    void bridge.request('GET','/api/desktop-health',null).then(reply=>{
+      if(reply.status===200 && JSON.parse(reply.body.toString('utf8')).service==='osrs-dashboard-windows'){
+        const {reportHealthy}=require('../updates/installer.cjs');
+        return reportHealthy({userData:app.getPath('userData'),version});
+      }
+    }).catch(()=>{});
+  }
   void checkUpdates();
   return win;
 }) : Promise.resolve(null);
@@ -134,7 +210,7 @@ if (primary) {
   app.on('second-instance', showWindow);
   app.on('activate', showWindow);
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-  app.on('before-quit', () => { quitting = true; bridge?.close(); });
+  app.on('before-quit', closeForUpdate);
 } else app.quit();
 
 module.exports = { primary, ready };

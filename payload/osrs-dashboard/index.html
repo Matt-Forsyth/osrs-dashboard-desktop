@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="/assets/dashboard.css">
 <link rel="stylesheet" href="/assets/settings.css">
+<link rel="stylesheet" href="/assets/agent-chat.css">
 <link rel="stylesheet" href="/assets/items.css">
 <link rel="stylesheet" href="/assets/wiki.css">
 <style>
@@ -126,6 +127,29 @@
   <span id="snapshot-meta" role="status">Waiting for RuneLite data.</span>
  </div>
 </footer>
+<div class="agent-chat">
+ <button id="agent-chat-open" type="button" aria-controls="agent-chat-panel" aria-expanded="false" hidden>Ask OSRS</button>
+ <section id="agent-chat-panel" aria-labelledby="agent-chat-title" hidden>
+  <header class="agent-chat-header">
+   <div>
+    <h2 id="agent-chat-title">OSRS advice chat</h2>
+    <p>Only this conversation is sent to your selected provider when you press Send. Dashboard account data is not added.</p>
+   </div>
+   <button id="agent-chat-close" type="button">Close</button>
+  </header>
+  <p id="agent-chat-connection" role="status"></p>
+  <div id="agent-chat-history" role="log" aria-label="Chat messages" tabindex="0"></div>
+  <p id="agent-chat-status" role="status"></p>
+  <form id="agent-chat-form" autocomplete="off">
+   <label for="agent-chat-question">Your OSRS question</label>
+   <div class="agent-chat-composer">
+    <textarea id="agent-chat-question" rows="2" maxlength="4000" required></textarea>
+    <button id="agent-chat-send" type="submit" disabled>Send</button>
+   </div>
+   <button id="agent-chat-reset" type="button" disabled>New chat</button>
+  </form>
+ </section>
+</div>
 <dialog id="goal-confirm" class="goal-compose goal-confirm" aria-labelledby="goal-confirm-title" aria-describedby="goal-confirm-copy">
  <h3 id="goal-confirm-title">Remove custom goal?</h3>
  <p id="goal-confirm-copy"></p>
@@ -811,6 +835,7 @@ setInterval(()=>{load();if(stateDirty&&!saving)save()},REFRESH_MS);
 <script src="/assets/avatar-format.js" defer></script>
 <script src="/assets/avatar.js" defer></script>
 <script src="/assets/settings.js" defer></script>
+<script src="/assets/agent-chat.js" defer></script>
 <script src="/assets/wiki.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 const { execFile } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { createReadStream, createWriteStream } = require('node:fs');
-const { lstat, mkdtemp, rename, rm, writeFile } = require('node:fs/promises');
+const { lstat, mkdir, mkdtemp, rename, rm, writeFile } = require('node:fs/promises');
 const { isIPv4 } = require('node:net');
 const { join } = require('node:path');
 const { pipeline } = require('node:stream/promises');
@@ -170,7 +170,7 @@ async function checkStagedFile(file, asset) {
 }
 
 async function runUpdateCheck({ app, dialog, shell, platform, arch, config, fetch, warn,
-  markDownloaded = (file, url) => markForOS(platform, file, url) }) {
+  install, markDownloaded = (file, url) => markForOS(platform, file, url) }) {
   if (config?.enabled !== true || (platform !== 'win32' && platform !== 'darwin') || !SUPPORTED_ARCHES.has(arch)) {
     return 'disabled';
   }
@@ -198,9 +198,24 @@ async function runUpdateCheck({ app, dialog, shell, platform, arch, config, fetc
     if (mirror) tag = `v${manifest?.version}`;
     const assets = validateManifest(manifest, tag);
     if (mirror && !isNewer(parseVersion(manifest.version), current)) return 'current';
-    const asset = assets.find(item => item.platform === platform && item.arch === arch) ??
-      assets.find(item => item.platform === platform && item.arch === 'universal');
+    const compatible = assets.filter(item => item.platform === platform && (!install || /\.zip$/i.test(item.name)));
+    const asset = compatible.find(item => item.arch === arch) ?? compatible.find(item => item.arch === 'universal');
     if (!asset) return 'no-asset';
+
+    const url = mirror ? `${mirror}${tag}/${encodeURIComponent(asset.name)}` : asset.url;
+    if (install) {
+      const updates = join(app.getPath('userData'), 'updates');
+      await mkdir(updates, {recursive:true, mode:0o700});
+      staging = await mkdtemp(join(updates, 'verified-'));
+      const partial = join(staging, 'payload.part');
+      const file = join(staging, asset.name);
+      await download(fetch, asset, url, kind, partial);
+      await rename(partial,file);
+      if(platform==='win32') await markDownloaded(file,url);
+      await install({asset,file,version:tag.slice(1),directory:staging});
+      verified = true;
+      return 'install-ready';
+    }
 
     const title = 'OSRS Dashboard Update';
     const available = await dialog.showMessageBox({ title, type: 'info',
@@ -212,7 +227,6 @@ async function runUpdateCheck({ app, dialog, shell, platform, arch, config, fetc
     staging = await mkdtemp(join(app.getPath('downloads'), 'OSRS-Dashboard-Update-'));
     const file = join(staging, asset.name);
     const partial = join(staging, 'payload.part');
-    const url = mirror ? `${mirror}${tag}/${encodeURIComponent(asset.name)}` : asset.url;
     await download(fetch, asset, url, kind, partial);
     await markDownloaded(partial, url);
     await rename(partial, file);
@@ -252,13 +266,13 @@ function createUpdateController(check) {
   };
 }
 
-const startUpdates = createUpdateController(async ({app, dialog}) => {
+const startUpdates = createUpdateController(async ({app, dialog, install}) => {
   if (!app.isPackaged || (process.platform !== 'win32' && process.platform !== 'darwin')) return 'disabled';
   try {
     const config = require('./update-config.json');
     if (config?.enabled !== true) return 'disabled';
     await app.whenReady();
-    return await runUpdateCheck({ app, dialog, shell: require('electron').shell, config,
+    return await runUpdateCheck({ app, dialog, shell: require('electron').shell, config, install,
       platform: process.platform, arch: process.arch, fetch: globalThis.fetch, warn: console.warn });
   } catch {
     console.warn('OSRS Dashboard update check: configuration unavailable');

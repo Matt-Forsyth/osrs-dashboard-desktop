@@ -7,6 +7,9 @@ from zipfile import ZipFile
 
 PROJECT = Path(__file__).resolve().parents[1]
 WINDOWS_PYTHON_HASH = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
+# Enable in release source only after the fixed HTTPS endpoint is deployed and verified.
+PRESENCE_API_DEPLOYED = True
+PRESENCE_MARKER = 'presence-api-deployed'
 
 
 def stage(target, runtime, wiki, output):
@@ -23,7 +26,10 @@ def stage(target, runtime, wiki, output):
         raise ValueError('Pass a relocatable macOS Python runtime root with bin/python3.')
     output.mkdir(parents=True, exist_ok=False)
     for name in ('osrs-dashboard', 'osrs-route-map'):
-        copytree(PROJECT/'payload'/name, output/name, ignore=ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
+        copytree(PROJECT/'payload'/name, output/name,
+                 ignore=ignore_patterns('__pycache__', '*.pyc', '.DS_Store', PRESENCE_MARKER))
+    if PRESENCE_API_DEPLOYED is True:
+        (output/'osrs-dashboard'/PRESENCE_MARKER).write_bytes(b'1\n')
     (output/'osrs-wiki').mkdir()
     copy2(wiki, output/'osrs-wiki/wiki.db')
     if (credits := PROJECT / 'NOTICE.txt').is_file():

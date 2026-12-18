@@ -1,7 +1,7 @@
 {
   "name": "osrs-dashboard-native",
   "productName": "OSRS Dashboard",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Native shell for the OSRS dashboard",
   "main": "main.cjs",
@@ -17,5 +17,8 @@
     "@electron/packager": "20.3.1",
     "electron": "45.8.2",
     "yazl": "3.3.1"
+  },
+  "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.16"
   }
 }

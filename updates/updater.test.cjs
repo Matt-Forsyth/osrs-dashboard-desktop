@@ -96,6 +96,33 @@ test('manual update checks retry and share any in-progress startup check', async
   assert.equal(await second,'unavailable');
 });
 
+test('automatic path stages a verified ZIP for full installation without shell opening it', async t => {
+  const f = await fixture(t,{name:'OSRS-Dashboard-win32-x64.zip'});
+  f.args.app.getPath = key => { assert.equal(key,'userData'); return f.dir; };
+  let staged;
+  f.args.install = async details => { staged = details; };
+  let marked;
+  f.args.markDownloaded = async (file,url) => {marked = file; assert.equal(url,f.url);};
+  assert.equal(await run(f.args),'install-ready');
+  assert.equal(staged.version,'1.10.0');
+  assert.equal(marked,staged.file);
+  assert.equal(staged.asset.sha256,f.asset.sha256);
+  assert.deepEqual(await readFile(staged.file),bytes);
+  assert.equal(f.opened.length,0);
+  assert.equal(f.prompts.length,0);
+});
+
+test('automatic path never hands a wrong digest or non-portable installer to the helper', async t => {
+  const wrong = await fixture(t,{name:'OSRS-Dashboard-win32-x64.zip'});
+  wrong.args.app.getPath=()=>wrong.dir;
+  wrong.manifest.assets[0].sha256 = '0'.repeat(64);
+  wrong.args.install=()=>assert.fail('wrong digest cannot reach installer');
+  assert.equal(await run(wrong.args),'unavailable');
+  const executable=await fixture(t);
+  executable.args.install=()=>assert.fail('only a portable ZIP can reach installer');
+  assert.equal(await run(executable.args),'no-asset');
+});
+
 test('the shipped update channel is public GitHub with no mirror', () => {
   const config = require('./update-config.json');
   assert.equal(config.source, 'github');

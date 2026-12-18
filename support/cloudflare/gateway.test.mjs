@@ -40,3 +40,67 @@ test('overflow, unsupported payloads, and missing ingress secret never reach the
   assert.equal((await worker.fetch(post(),{...bindings,OSRS_INGEST_SECRET:''})).status,503);
   assert.equal(bindings.calls.length,0);
 });
+
+const PATH='/v1/osrs-dashboard/presence';
+const PRESENCE_URL=BASE+PATH;
+const HEARTBEAT=`{"session_id":"${'a'.repeat(32)}"}`;
+const heartbeat=(body=HEARTBEAT,headers={},url=PRESENCE_URL)=>new Request(url,{
+  method:'POST',headers:{'Content-Type':'application/json',...headers},body,duplex:'half',
+});
+function bindings() {
+  const calls=[];
+  return {calls,OSRS_INGEST_SECRET:'s'.repeat(43),OSRS_PRESENCE_WRITE_SECRET:'w'.repeat(43),
+    SUPPORT_ORIGIN:{async fetch(...args){calls.push(args);return new Response(null,{status:204});}}};
+}
+
+test('public presence requires the exact HTTPS POST and valid dedicated secret',async()=>{
+  const env=bindings();
+  for(const url of [PRESENCE_URL+'?',PRESENCE_URL+'?x=1',PRESENCE_URL+'/',
+    'http://api.forsythdevelopment.com'+PATH,'https://api.forsythdevelopment.com:8443'+PATH,
+    'https://other.example'+PATH]) {
+    assert.equal((await worker.fetch(heartbeat(HEARTBEAT,{},url),env)).status,404);
+  }
+  const options=await worker.fetch(new Request(PRESENCE_URL,{method:'OPTIONS'}),env);
+  assert.equal(options.status,405);
+  assert.equal(options.headers.get('Allow'),'POST');
+  assert.equal(options.headers.get('Access-Control-Allow-Origin'),null);
+  for(const secret of [undefined,'bad',env.OSRS_INGEST_SECRET]) {
+    assert.equal((await worker.fetch(heartbeat(),{...env,OSRS_PRESENCE_WRITE_SECRET:secret})).status,503);
+  }
+  assert.equal(env.calls.length,0);
+});
+
+test('presence rejects malformed JSON, compression, and actual stream overflow before forwarding',async()=>{
+  const env=bindings();
+  for(const body of [HEARTBEAT.toUpperCase(),HEARTBEAT.replace('"session_id"','"session_\\u0069d"'),
+    HEARTBEAT.slice(0,-1)+',"x":0}', '\ufeff'+HEARTBEAT, HEARTBEAT+'\u2028']) {
+    assert.equal((await worker.fetch(heartbeat(body),env)).status,400);
+  }
+  for(const headers of [{'Content-Type':'application/json, application/json'},{'Content-Encoding':'gzip'}]) {
+    assert.equal((await worker.fetch(heartbeat(HEARTBEAT,headers),env)).status,415);
+  }
+  for(const headers of [{},{'Content-Length':String(HEARTBEAT.length)}]) {
+    let cancelled=false;
+    const stream=new ReadableStream({start(controller){
+      controller.enqueue(new TextEncoder().encode(HEARTBEAT));
+      controller.enqueue(new TextEncoder().encode(' '.repeat(64)));
+    },cancel(){cancelled=true;}});
+    assert.equal((await worker.fetch(heartbeat(stream,headers),env)).status,413);
+    assert.equal(cancelled,true);
+  }
+  assert.equal(env.calls.length,0);
+});
+
+test('presence never relays unexpected upstream bodies, cookies, or redirects',async()=>{
+  for(const status of [200,302,400,403,413,503]) {
+    const env={OSRS_PRESENCE_WRITE_SECRET:'w'.repeat(43),SUPPORT_ORIGIN:{async fetch(){
+      return new Response('{"active_sessions":81}',{status,headers:{'Set-Cookie':'private','Location':'/private'}});
+    }}};
+    const response=await worker.fetch(heartbeat(),env);
+    assert.equal(response.status,[400,413].includes(status)?status:503);
+    assert.equal(response.headers.get('Cache-Control'),'no-store');
+    assert.equal(response.headers.get('Location'),null);
+    assert.equal(response.headers.get('Set-Cookie'),null);
+    assert.doesNotMatch(await response.text(),/active_sessions/);
+  }
+});

@@ -1,0 +1,11 @@
+{
+  "name": "osrs-dashboard-support",
+  "main": "gateway.mjs",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "routes": [{"pattern": "api.forsythdevelopment.com", "custom_domain": true}],
+  "ratelimits": [{"name": "PRESENCE_LIMITER", "namespace_id": "732618901", "simple": {"limit": 120, "period": 60}}],
+  "vpc_services": [{"binding": "SUPPORT_ORIGIN", "service_id": "REPLACE_WITH_VPC_SERVICE_ID"}]
+}

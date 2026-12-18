@@ -9,7 +9,7 @@ const { promisify } = require('node:util');
 const { name, productName, description, version, devDependencies } = require('./package.json');
 
 const ROOT = __dirname;
-const FILES = ['bridge.cjs', 'main.cjs', 'protocol.cjs'];
+const FILES = ['bridge.cjs', 'main.cjs', 'protocol.cjs', 'agent.cjs', 'agent-copilot.cjs'];
 const APP_ID = 'com.forsythdevelopment.osrsdashboard';
 const run = promisify(execFile);
 
@@ -35,15 +35,19 @@ function checkPayload({platform, payload}) {
   if (platform === 'darwin' && existsSync(runtime)) accessSync(runtime, constants.X_OK);
 }
 
-async function stageProgram(work) {
+async function stageProgram(work, releaseVersion=version, internalTrialEndpoint) {
   const staged = path.join(work, 'app');
   const native = path.join(staged, 'native');
   await fs.mkdir(native, {recursive: true});
   await Promise.all(FILES.map(file => fs.copyFile(path.join(ROOT, file), path.join(native, file))));
+  if(internalTrialEndpoint!==undefined) {
+    if(!require('./agent.cjs').isPrivateTrialEndpoint(internalTrialEndpoint)) throw new Error('Expected a private Tailscale trial endpoint.');
+    await fs.writeFile(path.join(native,'internal-agent-trial'),`${internalTrialEndpoint}\n`);
+  }
   await fs.writeFile(path.join(staged, 'package.json'), JSON.stringify({
-    name, productName, description, version, main: 'native/main.cjs', private: true,
+    name, productName, description, version:releaseVersion, main: 'native/main.cjs', private: true,
   }));
-  for (const file of ['updater.cjs', 'update-config.json']) {
+  for (const file of ['updater.cjs', 'update-config.json', 'installer.cjs']) {
     const source = file === 'update-config.json' && process.env.OSRS_UPDATE_CONFIG
       ? path.resolve(process.env.OSRS_UPDATE_CONFIG) : path.join(ROOT, '../updates', file);
     const updates = path.join(staged, 'updates');
@@ -53,6 +57,24 @@ async function stageProgram(work) {
     } catch (error) { if (error.code !== 'ENOENT' || process.env.OSRS_UPDATE_CONFIG) throw error; }
   }
   return staged;
+}
+
+async function stageAgentPackages(work, staged, platform, arch) {
+  const vendor = path.join(work,'agent-dependencies');
+  await fs.mkdir(vendor);
+  for (const name of ['package.json','package-lock.json']) await fs.copyFile(path.join(ROOT,name),path.join(vendor,name));
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  await run(npm,['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund',`--os=${platform}`,`--cpu=${arch}`],
+    {cwd:vendor, shell:process.platform==='win32'});
+  const modules=path.join(vendor,'node_modules');
+  const external=path.join(work,'agent-native-modules');
+  for (const [scope,name] of [['@microsoft',`copilot-sdk-${platform}-${arch}`],['@koromix',`koffi-${platform}-${arch}`]]) {
+    await fs.mkdir(path.join(external,scope),{recursive:true});
+    await fs.rename(path.join(modules,scope,name),path.join(external,scope,name));
+  }
+  await fs.rm(path.join(modules,'.package-lock.json'),{force:true});
+  await fs.rename(modules,path.join(staged,'node_modules'));
+  return external;
 }
 
 async function windowsZip(directory, destination) {
@@ -78,24 +100,38 @@ async function windowsZip(directory, destination) {
 
 async function build(config) {
   checkPayload(config);
-  const {platform, arch, payload, out} = config;
+  const {platform, arch, payload, releaseVersion=version} = config;
+  const privateBuild=config.internalTrialEndpoint!==undefined;
+  const out=privateBuild ? path.join(config.out,'internal-test') : config.out;
+  if (!/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/.test(releaseVersion)) throw new Error('Expected a stable version.');
   if (platform === 'darwin' && process.platform !== 'darwin') throw new Error('macOS packages must be built and ad-hoc signed on macOS.');
   const {packager} = await import('@electron/packager');
   const {flipFuses, FuseVersion, FuseV1Options: fuses} = await import('@electron/fuses');
   await fs.mkdir(out, {recursive: true});
   const work = await fs.mkdtemp(path.join(out, '.pack-'));
   try {
+    const staged = await stageProgram(work,releaseVersion,config.internalTrialEndpoint);
+    const external = await stageAgentPackages(work,staged,platform,arch);
     const [built] = await packager({
-      dir: await stageProgram(work), out: work, tmpdir: work, platform, arch,
-      name: productName, appVersion: version, appBundleId: APP_ID,
+      dir: staged, out: work, tmpdir: work, platform, arch,
+      name: productName, appVersion: releaseVersion, appBundleId: APP_ID,
       electronVersion: devDependencies.electron, asar: true, prune: false,
+      icon: path.join(ROOT, '../branding', platform === 'darwin' ? 'osrs-db.icns' : 'osrs-db.ico'),
       ...(platform === 'win32' ? {win32metadata: {CompanyName: 'OSRS Dashboard contributors'}} : {}),
     });
     const app = platform === 'darwin' ? path.join(built, `${productName}.app`) : path.join(built, `${productName}.exe`);
     const resources = platform === 'darwin' ? path.join(app, 'Contents', 'Resources') : path.join(built, 'resources');
+    await fs.rename(external,path.join(resources,'node_modules'));
     // Packager's default extraResource copy absolutizes relative symlinks. Bundled
     // Python and Electron must keep their internal symlinks valid after relocation.
     await fs.cp(payload, path.join(resources, 'payload'), {recursive: true, verbatimSymlinks: true});
+    const installer = path.join(resources,'installer');
+    await fs.mkdir(installer,{recursive:true});
+    for (const file of ['install_helper.py',platform==='darwin'?'install_mac.py':'install_win.py']) {
+      await fs.copyFile(path.join(ROOT,'../updates',file),path.join(installer,file));
+    }
+    const marker = path.join(platform==='darwin'?resources:built,'osrs-install.json');
+    await fs.writeFile(marker,JSON.stringify({id:APP_ID,version:releaseVersion})+'\n',{flag:'wx'});
     await flipFuses(app, {
       version: FuseVersion.V1, strictlyRequireAllFuses: true,
       [fuses.RunAsNode]: false,
@@ -108,7 +144,7 @@ async function build(config) {
       [fuses.GrantFileProtocolExtraPrivileges]: false,
       [fuses.WasmTrapHandlers]: true,
     });
-    const zip = path.join(work, `OSRS-Dashboard-${version}-${platform}-${arch}.zip`);
+    const zip = path.join(work, `OSRS-Dashboard-${privateBuild?'Internal-Test-':''}${releaseVersion}-${platform}-${arch}.zip`);
     if (platform === 'darwin') {
       await run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', app]);
       await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);

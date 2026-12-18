@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const {execFile} = require('node:child_process');
+const run = require('node:util').promisify(execFile);
 const {validateManifest} = require('../updates/updater.cjs');
 const repo = 'Matt-Forsyth/osrs-dashboard-desktop';
 
@@ -22,6 +24,7 @@ async function main([keyFile, sourceDir, output, version]) {
     const name = `OSRS-Dashboard-${version}-${platform}-${arch}.zip`;
     await fsp.copyFile(path.join(sourceDir, name), path.join(staging, name), fs.constants.COPYFILE_EXCL);
     const file = path.join(staging, name);
+    await run(process.env.PYTHON || 'python3',[path.join(__dirname,'check_release_archive.py'),file,platform],{timeout:30_000});
     const sha = crypto.createHash('sha256');
     let size = 0;
     for await (const chunk of fs.createReadStream(file)) { sha.update(chunk); size += chunk.length; }

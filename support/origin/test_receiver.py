@@ -22,6 +22,13 @@ REPORT = {'schema': 1, 'version': '1.2.3', 'platform': 'linux',
           'generatedAt': '2026-01-01T12:00:00Z', 'profile': {'player': {'combatLevel':40,'members':True}},
           'diagnostics': {}}
 TEST_SECRET = 'fixture_only_' + 's' * 32
+PRESENCE = '/v1/osrs-dashboard/presence'
+COUNT = '/internal/osrs-dashboard/presence/count'
+WRITE_HEADER = 'X-OSRS-Presence-Write-Secret'
+COUNT_HEADER = 'X-OSRS-Presence-Count-Secret'
+WRITE_SECRET = 'w' * 43
+COUNT_SECRET = 'c' * 43
+HEARTBEAT = b'{"session_id":"' + b'a' * 32 + b'"}'
 
 
 class ReceiverTests(unittest.TestCase):
@@ -32,8 +39,9 @@ class ReceiverTests(unittest.TestCase):
             cmd = [sys.executable, '-IB', str(ROOT / 'receiver.py'), '--port', '0',
                    '--spool', str(spool), *args]
             env = os.environ.copy()
-            env.pop('OSRS_INGEST_SECRET', None)
-            env.pop('CREDENTIALS_DIRECTORY', None)
+            for name in ('OSRS_INGEST_SECRET', 'CREDENTIALS_DIRECTORY',
+                         'OSRS_PRESENCE_WRITE_SECRET', 'OSRS_PRESENCE_COUNT_SECRET'):
+                env.pop(name, None)
             if secret is not None:
                 env['OSRS_INGEST_SECRET'] = secret
             elif credential_dir is not None:
@@ -271,6 +279,65 @@ class ReceiverTests(unittest.TestCase):
                 self.assertEqual(self.request(port, headers=headers)[0], 403)
                 headers['X-OSRS-Ingest-Secret'] = TEST_SECRET
                 self.assertEqual(self.request(port, headers=headers)[0], 201)
+
+    def test_presence_credentials_fail_closed_without_disabling_support(self):
+        configs = ((None, None), (WRITE_SECRET, None), (None, COUNT_SECRET),
+                   (WRITE_SECRET, 'invalid'), (WRITE_SECRET, WRITE_SECRET),
+                   (TEST_SECRET, COUNT_SECRET), (WRITE_SECRET, TEST_SECRET))
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / 'ingest-secret').write_text(TEST_SECRET + '\n', encoding='ascii')
+            for write, count in configs:
+                with self.subTest(configuration=(write, count)):
+                    for name, value in (('presence-write-secret', write), ('presence-count-secret', count)):
+                        path = directory / name
+                        if value is None:
+                            path.unlink(missing_ok=True)
+                        else:
+                            path.write_text(value + '\n', encoding='ascii')
+                    with self.run_receiver('--presence-count-port', '0', credential_dir=directory) as (port, _, proc):
+                        self.assertEqual(self.request(port, path=PRESENCE, body=HEARTBEAT)[0], 404)
+                        self.assertEqual(self.request(port, 'GET', '/healthz')[0], 200)
+                        proc.terminate()
+                        self.assertEqual(proc.communicate(timeout=5), ('', ''))
+
+    def test_presence_origin_rejects_bad_schema_and_ambiguous_headers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name, value in (('ingest-secret', TEST_SECRET), ('presence-write-secret', WRITE_SECRET),
+                                ('presence-count-secret', COUNT_SECRET)):
+                (directory / name).write_text(value + '\n', encoding='ascii')
+            with self.run_receiver('--presence-count-port', '0', credential_dir=directory) as (port, spool, proc):
+                count_port = int(proc.stdout.readline().removeprefix('presence count ready '))
+                headers = {'Content-Type': 'application/json', WRITE_HEADER: WRITE_SECRET}
+                for body, expected in ((HEARTBEAT.upper(), 400), (HEARTBEAT[:-1] + b',"ip":0}', 400),
+                                       (HEARTBEAT.ljust(65, b' '), 413)):
+                    self.assertEqual(self.request(port, path=PRESENCE, body=body, headers=headers)[0], expected)
+                self.assertEqual(self.request(port, path=PRESENCE+'?', body=HEARTBEAT, headers=headers)[0], 404)
+                self.assertEqual(self.request(port, path=PRESENCE, body=HEARTBEAT,
+                                              headers={**headers, 'Content-Encoding': 'gzip'})[0], 415)
+                for name, value, status in ((WRITE_HEADER, WRITE_SECRET, 403),
+                                            ('Content-Length', str(len(HEARTBEAT)), 400)):
+                    with contextlib.closing(http.client.HTTPConnection('127.0.0.1', port, timeout=1)) as conn:
+                        conn.putrequest('POST', PRESENCE)
+                        for key, current in {**headers, 'Content-Length': str(len(HEARTBEAT))}.items():
+                            conn.putheader(key, current)
+                        conn.putheader(name, value)
+                        conn.endheaders()  # No body: authentication and framing must reject immediately.
+                        self.assertEqual(conn.getresponse().status, status)
+                result = self.request(port, path=PRESENCE, body=HEARTBEAT.ljust(64, b' '), headers=headers)
+                self.assertEqual(result[:2], (204, None))
+                self.assertEqual(result[2]['Cache-Control'], 'no-store')
+                self.assertIsNone(result[2]['Content-Length'])
+                self.assertEqual(self.request(count_port, 'GET', COUNT, headers={COUNT_HEADER: COUNT_SECRET})[:2],
+                                 (200, {'active_sessions': 1}))
+                with contextlib.closing(http.client.HTTPConnection('127.0.0.1', count_port, timeout=1)) as conn:
+                    conn.putrequest('GET', COUNT)
+                    conn.putheader(COUNT_HEADER, COUNT_SECRET)
+                    conn.putheader(COUNT_HEADER, COUNT_SECRET)
+                    conn.endheaders()
+                    self.assertEqual(conn.getresponse().status, 403)
+                self.assertEqual(list(spool.iterdir()), [])
 
     def test_auth_is_required_by_default_with_no_secret_disclosure(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:

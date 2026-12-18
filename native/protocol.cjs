@@ -9,8 +9,9 @@ const GET = new Set([
   '/map/world-labels.json', '/map/app.js', '/map/map.js', '/map/style.css', '/map/styles.css',
   '/assets/theme.css', '/assets/dashboard.css', '/assets/wealth-history.js', '/assets/items.css',
   '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf', '/assets/avatar.js', '/assets/avatar-format.js', '/assets/settings.js', '/assets/settings.css',
+  '/api/agent-settings', '/assets/agent-chat.js', '/assets/agent-chat.css',
 ]);
-const POST = new Set(['/api/goals', '/api/state', '/api/avatar', '/api/check-update', '/api/settings', '/api/support/preview', '/api/support/submit', '/api/support/discard']);
+const POST = new Set(['/api/goals', '/api/state', '/api/avatar', '/api/check-update', '/api/settings', '/api/support/preview', '/api/support/submit', '/api/support/discard', '/api/agent-settings', '/api/agent-chat']);
 const MAX_JSON = 256 * 1024;
 const CSP = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
@@ -81,7 +82,7 @@ async function jsonBody(request) {
   } finally { reader.releaseLock(); }
 }
 
-function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled'}={}) {
+function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled', agent, AgentError}={}) {
   return async (request) => {
     const url = dashboardURL(request.url);
     if (!url) return problem(404, 'Unknown dashboard origin.');
@@ -103,6 +104,24 @@ function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled'}={}) {
       return problem(405, 'Unsupported dashboard method.');
     }
     try {
+      if (pathname === '/api/agent-settings' || pathname === '/api/agent-chat') {
+        if (url.search) return problem(400, 'Agent requests cannot include a query.');
+        if (!agent) return problem(503, 'The dashboard agent is unavailable.');
+        try {
+          let data;
+          if (pathname === '/api/agent-chat') data={reply:await agent.chat(JSON.parse(body))};
+          else {
+            const {provider,endpoint,model,hasKey,available,internalTrial}=method==='GET' ? await agent.getSettings() : await agent.saveSettings(JSON.parse(body));
+            data={provider,endpoint,model,hasKey,available,...(internalTrial===true?{internalTrial:true}:{})};
+          }
+          const headers=responseHeaders();
+          headers.set('Content-Type','application/json; charset=utf-8');
+          return new Response(JSON.stringify(data),{status:200,headers});
+        } catch (error) {
+          if (AgentError && error instanceof AgentError && Number.isInteger(error.status) && error.status>=400 && error.status<=599) return problem(error.status,error.message);
+          return problem(503,'The dashboard agent is unavailable.');
+        }
+      }
       if (pathname === '/api/check-update') {
         if (url.search || !/^\{\s*\}$/.test(body.trim())) return problem(400,'Expected an empty update request.');
         const headers = responseHeaders();

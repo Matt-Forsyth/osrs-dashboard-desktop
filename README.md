@@ -25,4 +25,10 @@ python3 scripts/stage_payload.py --target win32 --runtime /path/to/python-3.14.1
 python3 scripts/stage_payload.py --target darwin --runtime /path/to/relocatable-python --wiki /path/to/wiki.db --output /path/to/new-macos-payload
 ```
 
-See [native build instructions](native/README.md), [release and update instructions](updates/README.md), and `NOTICE.txt` for data and asset credits. Releases check GitHub for newer signed packages at startup, without credentials or a separate host. Approving a download and extracting or installing the update are manual.
+See [native build instructions](native/README.md), [release and update instructions](updates/README.md), and `NOTICE.txt` for data and asset credits. Install v0.1.5 once from the complete Windows ZIP to upgrade from older versions. On Windows, **Restart and install** applies the verified GitHub update and reopens the app. Mac builds still download updates for manual installation. No GitHub login or separate host is needed.
+
+## Agent chat
+
+Use **Settings → Agent provider** to select OpenAI, Anthropic, or GitHub Copilot. For OpenAI and Anthropic, choose the API base URL and model, and enter your provider key. A key is encrypted on this device and must be re-entered when moving to a different endpoint. Loopback HTTP is supported for a local OpenAI-compatible provider without a key. For GitHub Copilot, sign in with the official Copilot CLI and use an available Copilot model; the app does not contact an arbitrary Copilot URL or accept a Copilot token in Settings.
+
+Only the text you send and the conversation history go to the selected provider. The agent does not attach RuneLite exports, account data, profile information, or local files, and it cannot run tools or commands.

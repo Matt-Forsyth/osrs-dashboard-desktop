@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+- Restored text-only OSRS chat with configurable OpenAI and Anthropic endpoints, encrypted API keys, and GitHub Copilot sign-in.
+- Added an optional private NVIDIA trial route for internal test builds; public builds do not select it by default.
+
+## [0.1.5]
+
+### Added
+- Added opt-in online presence with a private count of active app sessions and no attached character data.
+
+### Changed
+- Added Windows in-place installation for signed GitHub updates via **Restart and install**. Install this version once from the complete release ZIP if upgrading from an older app. macOS installation remains manual.
+- Replaced the desktop icons with the square OSRS DB runestone artwork.
+
 ## [0.1.4]
 
 ### Changed

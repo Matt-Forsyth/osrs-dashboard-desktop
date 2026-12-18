@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loopback-only write-only support report receiver (Python 3.9+)."""
+"""Loopback-only dashboard support and opt-in presence receiver (Python 3.9+)."""
 
 import argparse
 from collections import deque
@@ -23,8 +23,18 @@ import threading
 import time
 import uuid
 
+# Isolated Python omits the script directory; the service installs both modules
+# in the same root-owned directory. Do not source modules from the working dir.
+if sys.flags.isolated:
+    sys.path.append(str(Path(__file__).resolve().parent))
+from presence_receiver import BODY_CAP as PRESENCE_CAP, PresenceReceiver
+
 POST = '/v1/osrs-dashboard/support'
 HEALTH = '/healthz'
+PRESENCE = '/v1/osrs-dashboard/presence'
+COUNT = '/internal/osrs-dashboard/presence/count'
+WRITE_HEADER = 'X-OSRS-Presence-Write-Secret'
+COUNT_HEADER = 'X-OSRS-Presence-Count-Secret'
 BODY_CAP = 256 << 10
 HEADER_CAP = 16 << 10
 JSON_TYPE = re.compile(r'application/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?', re.I | re.ASCII)
@@ -251,18 +261,39 @@ class RateLimit:
             return 0
 
 
+def load_credential(env_name, file_name):
+    configured = os.environ.pop(env_name, None)
+    credential_dir = os.environ.get('CREDENTIALS_DIRECTORY')
+    if credential_dir is None:
+        return configured
+    if configured is not None:
+        raise ValueError('multiple credential sources')
+    with (Path(credential_dir) / file_name).open('rb') as credential:
+        raw = credential.read(259)
+    if len(raw) > 258:
+        raise ValueError('credential too long')
+    return raw.decode('ascii').removesuffix('\n').removesuffix('\r')
+
+
+def load_presence(support_digest):
+    try:
+        write = load_credential('OSRS_PRESENCE_WRITE_SECRET', 'presence-write-secret')
+        count = load_credential('OSRS_PRESENCE_COUNT_SECRET', 'presence-count-secret')
+        presence = PresenceReceiver(write, count)
+        if support_digest is not None and any(compare_digest(support_digest, sha256(token.encode('ascii')).digest())
+                                              for token in (write, count)):
+            return None
+        return presence
+    except (OSError, ValueError):
+        return None  # Fail closed for presence without disabling support.
+    finally:
+        for name in ('OSRS_PRESENCE_WRITE_SECRET', 'OSRS_PRESENCE_COUNT_SECRET'):
+            os.environ.pop(name, None)
+
+
 class WorkerIdentity:
     def __init__(self, allow_local):
-        configured = os.environ.pop('OSRS_INGEST_SECRET', None)
-        credential_dir = os.environ.get('CREDENTIALS_DIRECTORY')
-        if credential_dir is not None:
-            if configured is not None:
-                raise ValueError('multiple ingest credential sources')
-            with (Path(credential_dir) / 'ingest-secret').open('rb') as credential:
-                raw = credential.read(259)
-            if len(raw) > 258:
-                raise ValueError('ingest credential too long')
-            configured = raw.decode('ascii').removesuffix('\n').removesuffix('\r')
+        configured = load_credential('OSRS_INGEST_SECRET', 'ingest-secret')
         if configured is None and allow_local:
             self.digest = None
         elif configured and re.fullmatch(r'[A-Za-z0-9_-]{32,256}', configured):
@@ -309,12 +340,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, payload, headers=()):
         self.close_connection = True
-        body = json.dumps(payload, separators=(',', ':')).encode('ascii')
+        body = b'' if status == 204 else json.dumps(payload, separators=(',', ':')).encode('ascii')
         self.send_response_only(status)
-        self.send_header('Content-Type', 'application/json')
+        if status != 204:
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
         for name, value in headers:
             self.send_header(name, value)
@@ -337,7 +369,19 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.rfile = stream
         target = self.requestline.split()[1]
-        if target == HEALTH and self.command in ('GET', 'HEAD'):
+        if self.server.count_only:
+            if target == COUNT and self.command == 'GET':
+                self.presence_count()
+            elif target == COUNT:
+                self.reply(405, {'error': 'method_not_allowed'}, (('Allow', 'GET'),))
+            else:
+                self.reply(404, {'error': 'not_found'})
+        elif target == PRESENCE and self.server.presence is not None:
+            if self.command == 'POST':
+                self.presence_post()
+            else:
+                self.reply(405, {'error': 'method_not_allowed'}, (('Allow', 'POST'),))
+        elif target == HEALTH and self.command in ('GET', 'HEAD'):
             self.reply(200, {'status': 'ok'})
         elif target == POST and self.command == 'POST':
             self.do_POST()
@@ -347,6 +391,34 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(404, {'error': 'not_found'})
         return False
+
+    def single_header(self, name):
+        values = self.headers.get_all(name, [])
+        return values[0].strip(' \t') if len(values) == 1 else None
+
+    def presence_count(self):
+        lengths = self.headers.get_all('Content-Length', [])
+        if (self.headers.defects or 'Transfer-Encoding' in self.headers or 'Expect' in self.headers
+                or 'Content-Encoding' in self.headers
+                or (lengths and self.single_header('Content-Length') != '0')
+                or self.request_version == 'HTTP/0.9'):
+            self.reply(403, {'error': 'forbidden'})
+            return
+        status, total = self.server.presence.count(self.single_header(COUNT_HEADER))
+        self.reply(status, {'active_sessions': total} if status == 200 else {'error': 'forbidden'})
+
+    def presence_post(self):
+        presence = self.server.presence
+        secret = self.single_header(WRITE_HEADER)
+        if not presence.authorize_write(secret):
+            self.reply(403, {'error': 'forbidden'})
+            return
+        body = self.read_json_body(PRESENCE_CAP, 'invalid_presence')
+        if body is None:
+            return
+        status = presence.heartbeat(body, secret)
+        errors = {400: 'invalid_presence', 403: 'forbidden', 413: 'body_too_large', 503: 'presence_full'}
+        self.reply(status, {'error': errors[status]} if status != 204 else None)
 
     def do_POST(self):
         try:
@@ -361,6 +433,25 @@ class Handler(BaseHTTPRequestHandler):
         if retry:
             self.reply(429, {'error': 'rate_limited'}, (('Retry-After', str(retry)),))
             return
+        body = self.read_json_body(BODY_CAP, 'invalid_report')
+        if body is None:
+            return
+        try:
+            validate_report(body)
+        except (ValueError, RecursionError):
+            self.reply(400, {'error': 'invalid_report'})
+            return
+        try:
+            receipt = self.server.spool.write(body)
+        except StorageFull:
+            self.reply(503, {'error': 'storage_full'}, (('Retry-After', '60'),))
+            return
+        except OSError:
+            self.reply(503, {'error': 'storage_unavailable'})
+            return
+        self.reply(201, {'receipt': receipt})
+
+    def read_json_body(self, cap, truncated_error):
         if self.headers.defects or 'Transfer-Encoding' in self.headers:
             self.reply(400, {'error': 'invalid_request'})
             return
@@ -376,7 +467,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {'error': 'invalid_length'})
             return
         size = int(length)
-        if size > BODY_CAP:
+        if size > cap:
             self.reply(413, {'error': 'body_too_large'})
             return
         content_types = self.headers.get_all('Content-Type', [])
@@ -384,23 +475,11 @@ class Handler(BaseHTTPRequestHandler):
                 or not JSON_TYPE.fullmatch(content_types[0].strip(' \t'))):
             self.reply(415, {'error': 'unsupported_media_type'})
             return
-        try:
-            body = self.rfile.read(size)
-            if len(body) != size:
-                raise ValueError('truncated body')
-            validate_report(body)
-        except (ValueError, RecursionError):
-            self.reply(400, {'error': 'invalid_report'})
-            return
-        try:
-            receipt = self.server.spool.write(body)
-        except StorageFull:
-            self.reply(503, {'error': 'storage_full'}, (('Retry-After', '60'),))
-            return
-        except OSError:
-            self.reply(503, {'error': 'storage_unavailable'})
-            return
-        self.reply(201, {'receipt': receipt})
+        body = self.rfile.read(size)
+        if len(body) != size:
+            self.reply(400, {'error': truncated_error})
+            return None
+        return body
 
 
 class Receiver(socketserver.ThreadingTCPServer):
@@ -408,16 +487,21 @@ class Receiver(socketserver.ThreadingTCPServer):
     daemon_threads = True
     request_queue_size = 16
 
-    def __init__(self, args, spool, identity):
+    def __init__(self, args, spool, identity, presence=None, *, count_only=False):
         self.spool = spool
         self.args = args
         self.identity = identity
-        self.rate = RateLimit(args)
-        self.slots = threading.BoundedSemaphore(args.workers)
-        super().__init__(('127.0.0.1', args.port), Handler)
+        self.presence = presence
+        self.count_only = count_only
+        self.rate = None if count_only else RateLimit(args)
+        self.slots = threading.BoundedSemaphore(2 if count_only else args.workers)
+        super().__init__(('127.0.0.1', args.presence_count_port if count_only else args.port), Handler)
 
     def service_actions(self):
-        self.rate.prune()
+        if self.rate is not None:
+            self.rate.prune()
+            if self.presence is not None:
+                self.presence.prune()
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
@@ -469,6 +553,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--spool', type=Path, required=True)
     parser.add_argument('--port', type=int, default=8788)
+    parser.add_argument('--presence-count-port', type=int, default=8792)
     parser.add_argument('--max-reports', type=int, default=100)
     parser.add_argument('--max-bytes', type=int, default=32 << 20)
     parser.add_argument('--retention', type=positive_seconds, default=86400)
@@ -482,7 +567,7 @@ def main():
     parser.add_argument('--allow-unauthenticated-loopback', action='store_true',
                         help='local testing only; never use behind a tunnel')
     args = parser.parse_args()
-    if not (0 <= args.port <= 65535 and 1 <= args.workers <= 32
+    if not (0 <= args.port <= 65535 and 0 <= args.presence_count_port <= 65535 and 1 <= args.workers <= 32
             and 1 <= args.rate_limit <= 10000 and 1 <= args.client_rate_limit <= 10000
             and args.max_reports > 0 and args.max_bytes > 0
             and args.sweep_interval <= args.retention):
@@ -490,11 +575,21 @@ def main():
     try:
         os.umask(0o077)
         identity = WorkerIdentity(args.allow_unauthenticated_loopback)
+        presence = load_presence(identity.digest)
         spool = Spool(args)
-        with Receiver(args, spool, identity) as server:
+        with Receiver(args, spool, identity, presence) as server:
             threading.Thread(target=sweep_forever, args=(spool,), daemon=True).start()
-            print(f'ready {server.server_address[1]}', flush=True)
-            server.serve_forever()
+            if presence is None:
+                print(f'ready {server.server_address[1]}', flush=True)
+                server.serve_forever()
+            else:
+                with Receiver(args, None, None, presence, count_only=True) as operator:
+                    threading.Thread(target=operator.serve_forever, daemon=True).start()
+                    try:
+                        print(f'ready {server.server_address[1]}\npresence count ready {operator.server_address[1]}', flush=True)
+                        server.serve_forever()
+                    finally:
+                        operator.shutdown()
     except (OSError, ValueError, OverflowError):
         parser.exit(1, 'receiver startup or service failure\n')
 

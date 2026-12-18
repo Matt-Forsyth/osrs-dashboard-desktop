@@ -22,6 +22,37 @@
       </div>
       <p id="osrs-settings-update-status" class="osrs-settings-status" role="status"></p>
     </section>
+    <section class="osrs-settings-section" aria-labelledby="osrs-settings-agent-title">
+      <h3 id="osrs-settings-agent-title">OSRS advice chat</h3>
+      <p>Chat sends only your conversation to the selected provider when you press Send. Dashboard account data is not added. Saving these settings starts a new conversation.</p>
+      <form id="osrs-settings-agent-form" autocomplete="off" aria-describedby="osrs-settings-agent-hint">
+        <label>Provider
+          <select id="osrs-settings-agent-provider" disabled>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="copilot">GitHub Copilot (native)</option>
+          </select>
+        </label>
+        <label>API endpoint <input id="osrs-settings-agent-endpoint" type="url" spellcheck="false" disabled></label>
+        <label>Model <input id="osrs-settings-agent-model" type="text" placeholder="Provider default" spellcheck="false" disabled></label>
+        <label id="osrs-settings-agent-key-field">API key <input id="osrs-settings-agent-key" type="password" autocomplete="off" spellcheck="false" disabled></label>
+        <p id="osrs-settings-agent-hint"></p>
+        <div class="osrs-settings-actions">
+          <button id="osrs-settings-agent-save" type="submit" disabled>Save chat settings</button>
+          <button id="osrs-settings-agent-clear" type="button" hidden>Remove saved key</button>
+        </div>
+      </form>
+      <p id="osrs-settings-agent-status" class="osrs-settings-status" role="status" tabindex="-1"></p>
+    </section>
+    <section id="osrs-settings-presence-section" class="osrs-settings-section" aria-labelledby="osrs-settings-presence-title" hidden>
+      <h3 id="osrs-settings-presence-title">Online presence</h3>
+      <label class="osrs-settings-opt-in">
+        <input id="osrs-settings-presence" type="checkbox" aria-describedby="osrs-settings-presence-consent" disabled>
+        Share online presence
+      </label>
+      <p id="osrs-settings-presence-consent">Off by default. Your choice is saved on this device. While the dashboard runs, it sends a random session ID about every 45 seconds to Forsyth Development through Cloudflare to count active opt-in sessions. No account or device details are sent, but the service and its provider can see connection metadata such as your IP address. A session stops counting about two minutes after its last accepted heartbeat. Turning this off stops future heartbeats; one already in progress may finish.</p>
+      <p id="osrs-settings-presence-status" class="osrs-settings-status" role="status"></p>
+    </section>
     <section class="osrs-settings-section" aria-labelledby="osrs-settings-support-title">
       <h3 id="osrs-settings-support-title">Support diagnostics</h3>
       <label class="osrs-settings-opt-in">
@@ -51,6 +82,22 @@
   const version = find('version');
   const update = find('update');
   const updateStatus = find('update-status');
+  const agentForm = find('agent-form');
+  const provider = find('agent-provider');
+  const endpoint = find('agent-endpoint');
+  const model = find('agent-model');
+  const key = find('agent-key');
+  const keyField = find('agent-key-field');
+  const agentHint = find('agent-hint');
+  const agentSave = find('agent-save');
+  const agentClear = find('agent-clear');
+  const agentStatus = find('agent-status');
+  const agentEndpoints = new Map([
+    ['openai', 'https://api.openai.com/v1'], ['anthropic', 'https://api.anthropic.com/v1'], ['copilot', ''],
+  ]);
+  const presenceSection = find('presence-section');
+  const presence = find('presence');
+  const presenceStatus = find('presence-status');
   const share = find('share');
   const reload = find('reload');
   const review = find('review');
@@ -75,6 +122,98 @@
     return readJSON ? response.json() : null;
   }
 
+  function agentSettings(data) {
+    if (!data || !agentEndpoints.has(data.provider) || typeof data.endpoint !== 'string' || typeof data.model !== 'string'
+        || typeof data.hasKey !== 'boolean' || typeof data.available !== 'boolean') throw new Error('Invalid chat settings');
+    const {provider, endpoint, model, hasKey, available, internalTrial} = data;
+    return {provider, endpoint, model, hasKey, available, ...(internalTrial===true?{internalTrial:true}:{})};
+  }
+
+  function agentDraft() {
+    return {provider:provider.value, endpoint:provider.value === 'copilot' ? '' : endpoint.value.trim(), model:model.value.trim()};
+  }
+
+  function sameAgentConnection(a, b) {
+    return a.provider === b.provider && a.endpoint === b.endpoint;
+  }
+
+  function isKeylessLoopback(endpoint) {
+    // Check the literal host before URL normalization (which accepts aliases such as 127.1).
+    return /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:\/[^\s\u0000-\u001f\u007f\\?#]*)?$/i.test(endpoint);
+  }
+
+  function fillAgentSettings(data) {
+    provider.value = data?.provider || 'openai';
+    endpoint.value = data?.endpoint || '';
+    model.value = data?.model || '';
+    key.value = '';
+  }
+
+  function renderAgent(state) {
+    const saved = state.agent;
+    const locked = !saved || state.agentSaving;
+    const copilot = provider.value === 'copilot';
+    const draft = agentDraft();
+    const changed = saved && !sameAgentConnection(draft, saved);
+    const trial = saved?.internalTrial && !changed && model.value.trim()===saved.model;
+    const loopback = isKeylessLoopback(draft.endpoint);
+    provider.disabled = model.disabled = agentSave.disabled = locked;
+    endpoint.disabled = locked || copilot;
+    key.disabled = locked || copilot || trial || loopback;
+    endpoint.placeholder = agentEndpoints.get(provider.value) || '';
+    keyField.hidden = copilot || trial || loopback;
+    agentClear.hidden = !saved?.hasKey || copilot || changed;
+    agentClear.disabled = locked;
+    agentHint.textContent = !saved ? '' : copilot
+      ? 'Sign in via the official `copilot` CLI. The desktop app uses your native sign-in, not an API endpoint or key.'
+      : trial ? 'Internal NVIDIA trial via Tailscale. No key is required. Send test prompts only; your chat is forwarded to NVIDIA.'
+      : loopback ? 'This local HTTP endpoint needs no API key. Keys require HTTPS.'
+      : changed ? 'Enter a new API key when changing the provider or endpoint. Keys require HTTPS.'
+      : saved.hasKey ? 'An API key is saved. Leave this field blank to keep it. The saved key is never displayed.'
+      : 'Enter an API key for this provider. The dashboard does not store it in the browser.';
+  }
+
+  async function loadAgent(state) {
+    fillAgentSettings(null);
+    renderAgent(state);
+    agentStatus.textContent = 'Loading chat settings…';
+    try {
+      const data = agentSettings(await local('/api/agent-settings'));
+      if (session !== state) return;
+      state.agent = data;
+      fillAgentSettings(data);
+      agentStatus.textContent = data.available ? 'Chat is available.' : 'Chat is not ready.';
+    } catch {
+      if (session !== state) return;
+      agentStatus.textContent = 'Could not load chat settings. Close and reopen Settings to retry.';
+    }
+    renderAgent(state);
+  }
+
+  async function saveAgent(state, payload, clearing = false) {
+    state.agentSaving = true;
+    key.value = '';
+    agentStatus.textContent = 'Saving chat settings…';
+    if (agentForm.contains(document.activeElement)) agentStatus.focus({preventScroll:true});
+    render(state);
+    renderAgent(state);
+    try {
+      state.agent = agentSettings(await local('/api/agent-settings', payload));
+      fillAgentSettings(state.agent);
+      agentStatus.textContent = clearing && !state.agent.hasKey ? 'Saved API key removed.'
+        : state.agent.available ? 'Chat settings saved.' : 'Chat settings saved. Chat is not ready.';
+    } catch {
+      // The write may have taken effect; do not make further edits against stale connection settings.
+      state.agent = null;
+      agentStatus.textContent = 'Could not confirm chat settings. Close and reopen Settings to check.';
+    } finally {
+      state.agentSaving = false;
+      render(state);
+      renderAgent(state);
+      document.dispatchEvent(new Event('osrs-agent-settings-changed'));
+    }
+  }
+
   function discard(id) {
     if (typeof id !== 'string' || !id) return;
     void local('/api/support/discard', {id}, false).catch(() => {});
@@ -87,11 +226,15 @@
     const hasReport = openReport && state.preview.id !== null;
     const locked = state.saving || state.sending;
     version.textContent = state.version || '—';
-    close.disabled = locked;
+    close.disabled = locked || state.presenceSaving || state.agentSaving;
     update.disabled = !state.version || state.checking;
+    presenceSection.hidden = !state.presenceAvailable;
+    presence.checked = state.shareOnlinePresence;
+    presence.disabled = !ready || !state.presenceAvailable || state.presenceSaving || state.presenceError;
     share.checked = ready && state.shareSupport;
     share.disabled = !ready || locked;
     reload.hidden = state.load !== 'error';
+    reload.disabled = state.presenceSaving;
     review.hidden = !optedIn || openReport;
     preview.hidden = !openReport;
     report.hidden = !hasReport;
@@ -117,6 +260,10 @@
       if (session !== state) return;
       state.version = data.version;
       state.shareSupport = data.shareSupport;
+      state.presenceAvailable = typeof data.shareOnlinePresence === 'boolean';
+      state.shareOnlinePresence = data.shareOnlinePresence === true;
+      state.presenceError = false;
+      presenceStatus.textContent = '';
       state.load = 'ready';
       supportStatus.textContent = '';
     } catch {
@@ -129,26 +276,78 @@
 
   opener.addEventListener('click', () => {
     if (modal.open) return;
-    session = {load:'loading', version:'', shareSupport:false, saving:false, checking:false, sending:false, preview:null};
+    session = {load:'loading', version:'', shareSupport:false, saving:false, checking:false, sending:false, preview:null,
+      presenceAvailable:false, shareOnlinePresence:false, presenceSaving:false, presenceError:false, agent:null, agentSaving:false};
     updateStatus.textContent = '';
     void load(session);
+    void loadAgent(session);
     modal.showModal();
   });
 
   function dismiss() {
-    if (!session || session.saving || session.sending) return;
+    if (!session || session.saving || session.sending || session.presenceSaving || session.agentSaving) return;
     discard(session.preview?.id);
     session.preview = null;
     render(session);
     session = null;
     supportStatus.textContent = '';
     updateStatus.textContent = '';
+    key.value = '';
     modal.close();
     opener.focus();
   }
   close.addEventListener('click', dismiss);
   modal.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   reload.addEventListener('click', () => { if (session?.load === 'error') { close.focus(); void load(session); } });
+
+  provider.addEventListener('change', () => {
+    const state = session;
+    if (!state?.agent || state.agentSaving || !agentEndpoints.has(provider.value)) return;
+    const sameProvider = provider.value === state.agent.provider;
+    endpoint.value = sameProvider ? state.agent.endpoint : agentEndpoints.get(provider.value);
+    model.value = sameProvider ? state.agent.model : '';
+    key.value = '';
+    agentStatus.textContent = '';
+    renderAgent(state);
+  });
+
+  endpoint.addEventListener('input', () => {
+    if (!session?.agent || session.agentSaving) return;
+    key.value = '';
+    agentStatus.textContent = '';
+    renderAgent(session);
+  });
+
+  agentForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const state = session;
+    if (!state?.agent || state.agentSaving || !agentEndpoints.has(provider.value)) return;
+    const draft = agentDraft();
+    const changed = !sameAgentConnection(draft, state.agent);
+    const apiKey = key.value.trim();
+    if (draft.provider === 'copilot') {
+      if (changed) draft.clearKey = true;
+    } else if (apiKey) {
+      if (!/^https:\/\//i.test(draft.endpoint)) {
+        agentStatus.textContent = 'Enter an HTTPS endpoint to use an API key.';
+        endpoint.focus();
+        return;
+      }
+      draft.apiKey = apiKey;
+    } else if (changed && !isKeylessLoopback(draft.endpoint)) {
+      agentStatus.textContent = 'Enter the API key for the new provider or endpoint before saving.';
+      key.focus();
+      return;
+    }
+    void saveAgent(state, draft);
+  });
+
+  agentClear.addEventListener('click', () => {
+    const state = session;
+    if (!state?.agent?.hasKey || state.agentSaving || !sameAgentConnection(agentDraft(), state.agent)) return;
+    const {provider, endpoint, model} = state.agent;
+    void saveAgent(state, {provider, endpoint, model, clearKey:true}, true);
+  });
 
   update.addEventListener('click', async () => {
     const state = session;
@@ -163,12 +362,36 @@
       if (typeof status !== 'string' || !status.trim()) throw new Error('Invalid update status');
       message = ({current:'You’re up to date.',opened:'The verified update was opened.',staged:'The verified update is in Downloads.',
         declined:'Update download canceled.',unavailable:'Could not check GitHub for updates.',disabled:'Update checks are unavailable in this run.',
-        'no-asset':'No update is available for this platform.'})[status] || status;
+        'no-asset':'No update is available for this platform.',
+        'install-ready':'The update is ready. Select Restart and install to apply it.'})[status] || status;
     } catch { message = 'Could not check for updates. Try again.'; }
     if (session !== state) return;
     state.checking = false;
     render(state);
     updateStatus.textContent = message;
+  });
+
+  presence.addEventListener('change', async () => {
+    const state = session;
+    if (!state?.presenceAvailable || state.load !== 'ready' || state.presenceSaving || state.presenceError) return;
+    const desired = presence.checked;
+    state.presenceSaving = true;
+    presenceStatus.textContent = 'Saving preference…';
+    render(state);
+    try {
+      const {shareOnlinePresence} = await local('/api/settings', {shareOnlinePresence:desired});
+      if (shareOnlinePresence !== desired) throw new Error('Invalid settings response');
+      state.shareOnlinePresence = shareOnlinePresence;
+      presenceStatus.textContent = desired ? 'Online presence enabled.' : 'Online presence disabled.';
+    } catch {
+      state.presenceError = true;
+      presenceStatus.textContent = 'Could not confirm the preference was saved. Close and reopen Settings to check.';
+    }
+    state.presenceSaving = false;
+    render(state);
+    if (document.activeElement === document.body || document.activeElement === modal) {
+      (state.presenceError ? close : presence).focus({preventScroll:true});
+    }
   });
 
   share.addEventListener('change', async () => {

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import history_prices
 import local_wiki
 import profile_avatar
+from presence_client import PresenceClient, api_deployed as presence_api_deployed
 from support_client import SupportClient, SupportError, ConsentRequired, InvalidPreview, UploadFailed
 from profile_feed import Profile, write_json
 import server as dashboard
@@ -43,14 +44,33 @@ def support_preference_enabled(profile):
         return False
 
 
+def presence_preferences(profile):
+    return profile.pin.parent/'presence-preferences.json'
+
+
+def presence_preference_enabled(profile):
+    try:
+        with presence_preferences(profile).open('rb') as handle:
+            raw = handle.read(4097)
+        if len(raw) > 4096:
+            return False
+        # Preserve member pairs so duplicated keys never count as consent.
+        pairs = json.loads(raw, object_pairs_hook=tuple)
+        return (type(pairs) is tuple and len(pairs) == 1 and pairs[0][0] == 'shareOnlinePresence'
+                and pairs[0][1] is True)
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 class PipeRequest(dashboard.H):
     """Adapt the existing registered dashboard handlers without a TCP socket."""
 
-    def __init__(self, path, method, body, profile, support, version):
+    def __init__(self, path, method, body, profile, support, version, presence_enabled):
         self.path, self.command = path, method
         self.profile = profile
         self.support = support
         self.version = version
+        self.presence_enabled = presence_enabled
         self.headers = Message()
         self.headers['Content-Type'] = 'application/json'
         self.headers['Content-Length'] = str(len(body))
@@ -74,7 +94,10 @@ class PipeRequest(dashboard.H):
 
     def do_GET(self):
         if self.path == '/api/settings':
-            return self.send(200,json.dumps({'version':self.version,'shareSupport':self.support.enabled}))
+            result = {'version': self.version, 'shareSupport': self.support.enabled}
+            if self.presence_enabled:
+                result['shareOnlinePresence'] = presence_preference_enabled(self.profile)
+            return self.send(200, json.dumps(result))
         if self.path.partition('?')[0] == '/api/avatar':
             if self.profile.name:
                 try:
@@ -117,14 +140,29 @@ class PipeRequest(dashboard.H):
             return self.send(503, '{"error":"Could not save your checklist progress."}')
         return self.send(200, '{}')
 
+    def save_presence(self, enabled):
+        if not self.presence_enabled:
+            return self.send(403, '{"error":"Online presence is unavailable in this build."}')
+        try:
+            write_json(presence_preferences(self.profile), {'shareOnlinePresence':enabled})
+        except OSError:
+            return self.send(503, '{"error":"Could not save your online presence preference."}')
+        return self.send(200, json.dumps({'shareOnlinePresence':enabled}))
+
     def handle_support(self):
         try:
-            payload = json.load(self.rfile)
+            # For settings, a single, literal boolean member is required.
+            payload = json.load(self.rfile, object_pairs_hook=tuple) if self.path == '/api/settings' else json.load(self.rfile)
             if self.path == '/api/settings':
-                if type(payload) is not dict or set(payload) != {'shareSupport'} or type(payload['shareSupport']) is not bool:
+                if type(payload) is not tuple or len(payload) != 1 or type(payload[0][1]) is not bool:
+                    raise ValueError('Invalid setting')
+                key, enabled = payload[0]
+                if key == 'shareOnlinePresence':
+                    return self.save_presence(enabled)
+                if key != 'shareSupport':
                     raise ValueError('Invalid setting')
                 preference = support_preferences(self.profile)
-                if payload['shareSupport']:
+                if enabled:
                     write_json(preference,{'shareSupport':True})
                     self.support.set_enabled(True)
                 else:
@@ -171,7 +209,7 @@ def response(request_id, status, body, headers=None):
             'body': b64encode(body).decode('ascii')}
 
 
-def dispatch(frame, profile, support, version):
+def dispatch(frame, profile, support, version, *, presence_enabled=False):
     if not isinstance(frame, dict):
         return response(None, 400, b'Invalid request.')
     rid, method, path, body = (frame.get(k) for k in ('id', 'method', 'path', 'body'))
@@ -193,7 +231,7 @@ def dispatch(frame, profile, support, version):
         return response(rid, 400, b'Invalid request encoding.')
     if len(payload) > MAX_BODY:
         return response(rid, 413, b'Request too large.')
-    request = PipeRequest(path, method, payload, profile, support, version)
+    request = PipeRequest(path, method, payload, profile, support, version, presence_enabled)
     try:
         {'GET': request.do_GET, 'POST': request.do_POST, 'DELETE': request.do_DELETE}[method]()
     except Exception as error:
@@ -220,6 +258,13 @@ def start_gilded(profile, stop):
             dashboard.GILDED.run(stop)
             return
         stop.wait(2)
+
+
+def run_presence(profile, stop):
+    client = PresenceClient(lambda: presence_preference_enabled(profile))
+    while not stop.is_set():
+        client.tick()
+        stop.wait(1)
 
 
 def configure(snapshot_dir, data_dir):
@@ -252,11 +297,15 @@ def main():
     support = SupportClient(options.app_version, lambda:dashboard.load_character()[0],
                             allow_transmit=not options.offline_support, diagnostics=diagnostics)
     support.set_enabled(support_preference_enabled(profile))
+    presence_enabled = presence_api_deployed()
     stop = Event()
     output, sys.stdout = sys.stdout, sys.stderr
     Thread(target=dashboard.activity_recorder, args=(stop,), daemon=True).start()
     if not options.no_gilded:
         Thread(target=start_gilded, args=(profile, stop), daemon=True).start()
+    # The existing isolated/offline switch suppresses both outbound app features.
+    if presence_enabled and not options.offline_support:
+        Thread(target=run_presence, args=(profile, stop), daemon=True).start()
     try:
         while line := sys.stdin.buffer.readline(MAX_FRAME + 1):
             if len(line) > MAX_FRAME:
@@ -269,7 +318,7 @@ def main():
                 DIAGNOSTICS['invalidFrames'] += 1
                 reply = response(None, 400, b'Invalid JSON frame.')
             else:
-                reply = dispatch(frame, profile, support, options.app_version)
+                reply = dispatch(frame, profile, support, options.app_version, presence_enabled=presence_enabled)
             print(json.dumps(reply, separators=(',', ':')), file=output, flush=True)
     finally:
         stop.set()

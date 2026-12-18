@@ -23,6 +23,28 @@ test('manual update requests stay in the native updater and do not reach Python'
   assert.equal(called,1);
 });
 
+test('agent settings and chat stay in the main process', async () => {
+  const {dashboardHandler}=require('../protocol.cjs');
+  const seen=[];
+  const settings={provider:'openai',endpoint:'https://example.test/v1',model:'example',hasKey:true,available:true};
+  class AgentError extends Error { status=400; }
+  const agent={
+    getSettings:async()=>({...settings,apiKey:'never-return-this'}),
+    saveSettings:async body=>{seen.push(body);return settings;},
+    chat:async body=>{seen.push(body);if(!body.messages) throw new AgentError('Invalid chat.'); return 'Read the OSRS Wiki.';},
+  };
+  const handle=dashboardHandler({request:()=>assert.fail('never send credentials to Python')},{agent,AgentError});
+  const send=(route,body,origin=base)=>handle(new Request(base+route,body===undefined?{}:{method:'POST',
+    headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)}));
+  assert.deepEqual(await (await send('/api/agent-settings')).json(),settings);
+  assert.equal((await send('/api/agent-settings?redirect=x')).status,400);
+  assert.equal((await send('/api/agent-settings',{apiKey:'fixture'},'https://example.test')).status,403);
+  assert.equal((await send('/api/agent-settings',{apiKey:'fixture'})).status,200);
+  assert.deepEqual(await (await send('/api/agent-chat',{messages:[{role:'user',content:'What is OSRS?'}]})).json(),{reply:'Read the OSRS Wiki.'});
+  assert.deepEqual(await (await send('/api/agent-chat',{})).json(),{error:'Invalid chat.'});
+  assert.equal(seen.length,3);
+});
+
 test('handler maps an exact dashboard route with query and binary response', async () => {
   const { dashboardHandler } = require('../protocol.cjs');
   const calls = [];

@@ -16,6 +16,7 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -B -m unittest discover -s tests -v
+      - run: python -B -m unittest discover -s support/agent-trial -v
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -29,9 +30,30 @@ jobs:
             throw 'Unexpected embedded Python checksum'
           }
           Expand-Archive $archive 'native/test/fixtures/payload/runtime'
-      - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/avatar-format.test.cjs
+      - run: node --test updates/updater.test.cjs updates/installer.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/avatar-format.test.cjs
+      - run: node --test native/test/agent.test.cjs native/test/agent-copilot.test.cjs native/test/agent-ui.test.cjs
       - run: node --test support/cloudflare/gateway.test.mjs
       - if: runner.os != 'Windows'
         run: |
           python -B -W error -m unittest discover -s support/origin -v
           PYTHON=python node --test support/cloudflare/gateway-origin.test.mjs
+      - name: Install Electron build tools for the Windows replacement test
+        if: runner.os == 'Windows'
+        run: npm --prefix native ci --no-audit --no-fund
+      - name: Replace a running Windows build with a newer packaged build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'osrs-native-update'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.11-embed-amd64.zip'
+          $wiki = Join-Path $root 'wiki.db'
+          python -c "import sqlite3,sys; cx=sqlite3.connect(sys.argv[1]); cx.execute('create table pages(title text, text text)'); cx.commit(); cx.close()" $wiki
+          $payload = Join-Path $root 'payload'
+          python scripts/stage_payload.py --target win32 --runtime $archive --wiki $wiki --output $payload
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:OSRS_CI_PAYLOAD = $payload
+          $env:OSRS_CI_PACK_ROOT = $root
+          node -e "const {join}=require('node:path'); const {build,buildConfig}=require('./native/package.cjs'); const cfg=buildConfig(['win32','x64',process.env.OSRS_CI_PAYLOAD]); (async()=>{await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'first'), releaseVersion:'0.0.1'}); await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'second'),releaseVersion:'0.0.2'});})().catch(e=>{console.error(e);process.exit(1);})"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node native/test/update-transaction.cjs (Join-Path $root 'first\OSRS Dashboard-win32-x64') (Join-Path $root 'second\OSRS-Dashboard-0.0.2-win32-x64.zip') 0.0.2
