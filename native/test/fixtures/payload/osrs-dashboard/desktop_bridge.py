@@ -1,14 +1,14 @@
 import base64
 import json
 import sys
-import time
+
 
 for line in sys.stdin:
     request = json.loads(line)
     if request['path'] == '/crash':
         sys.exit(7)
     if request['path'] == '/wait':
-        time.sleep(0.3)
+        continue  # Deliberately omit a reply, independent of host scheduling.
     headers = {'Content-Type': 'application/json'}
     body = json.dumps({k: request[k] for k in ('method', 'path', 'body')}, ensure_ascii=False)
     # Match the DOM/transport shape with no live player state or Python network calls.

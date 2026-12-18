@@ -30,7 +30,7 @@ test('a child exit rejects pending requests and future writes', async (t) => {
 });
 
 test('a slow request times out without breaking subsequent requests', async (t) => {
-  const bridge = start(t, {timeoutMs: 200});
+  const bridge = start(t, {timeoutMs: 1000});
   await assert.rejects(bridge.request('GET', '/wait', null), /timed out/i);
   assert.equal((await bridge.request('GET', '/', null)).status, 200);
 });
