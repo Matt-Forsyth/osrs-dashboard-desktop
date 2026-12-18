@@ -38,7 +38,8 @@
  <div class="monitor-width monitor-header-inner">
   <div class="monitor-topline">
    <div class="monitor-identity">
-    <img class="monitor-mark" src="/assets/skill-icons/overall.png" alt="" width="42" height="42">
+    <button id="profile-picture" class="profile-picture" type="button" title="Change profile picture" aria-label="Change profile picture" disabled><img class="monitor-mark" src="/assets/skill-icons/overall.png" alt="" width="42" height="42"></button>
+    <input id="profile-picture-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <div><p class="monitor-kicker">OSRS account monitor</p><h1 id="character-name">Waiting for RuneLite</h1></div>
    </div>
    <div id="wealth-estimate" class="wealth-estimate" aria-label="Account wealth">
@@ -57,7 +58,7 @@
    <span class="monitor-metric"><strong id="summary-qp" class="num">—</strong> quest points</span>
    <span class="monitor-metric"><strong id="summary-quests" class="num">—</strong> quests done</span>
   </div>
-  <div class="monitor-notices"><span id="refresh-note" role="status"></span><span id="state-note" role="status"></span></div>
+  <div class="monitor-notices"><span id="refresh-note" role="status"></span><span id="state-note" role="status"></span><span id="profile-picture-status" role="status"></span></div>
  </div>
 </header>
 <div class="monitor-nav-shell">
@@ -361,6 +362,7 @@ function render(){
  text($("#refresh-note"),refreshFailed?`Dashboard refresh failed; retrying every ${REFRESH_MS/1000} seconds.`:"");
  const name=D?.character_name;
  text($("#character-name"),name||"Waiting for RuneLite");
+ window.syncProfilePicture?.(name, D?.avatar_revision);
  document.title=name?`${name} · OSRS Dashboard`:"OSRS Dashboard";
  renderGoalForm();
  const showItems=tab==="items",itemsRoot=$("#items-view"),accountTitle=$("#account-title");
@@ -804,6 +806,8 @@ setInterval(()=>{load();if(stateDirty&&!saving)save()},REFRESH_MS);
  </div>
 </dialog>
 <script src="/assets/wealth-history.js" defer></script>
+<script src="/assets/avatar-format.js" defer></script>
+<script src="/assets/avatar.js" defer></script>
 <script src="/assets/wiki.js"></script>
 </body>
 </html>

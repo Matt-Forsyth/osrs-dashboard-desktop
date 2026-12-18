@@ -59,6 +59,38 @@ if (process.argv.includes('--assert-secondary')) {
     return [img.naturalWidth, img.naturalHeight];
   })()`);
   assert.deepEqual(dimensions, [256, 256]);
+  if (real) {
+    const snapshot = path.join(isolated, 'home/.runelite/osrs-companion/river_knight.json');
+    fs.writeFileSync(snapshot, JSON.stringify({lastUpdated:new Date().toISOString(),player:{username:'River Knight'}}));
+    const saved = await wc.executeJavaScript(`(async () => {
+      const wait = async check => { for(let i=0;i<80;i++){if(check())return; await new Promise(r=>setTimeout(r,100));} throw Error('Profile picture unavailable'); };
+      const button = document.querySelector('#profile-picture');
+      const input = document.querySelector('#profile-picture-file');
+      const photo = document.querySelector('.monitor-mark');
+      await wait(()=>!button.disabled);
+      let pickerRequested=false;
+      input.click=()=>{pickerRequested=true}; button.click();
+      const canvas=document.createElement('canvas');canvas.width=80;canvas.height=120;
+      const context=canvas.getContext('2d');context.fillStyle='#ff8800';context.fillRect(0,0,80,120);
+      const png=await new Promise(r=>canvas.toBlob(r,'image/png'));
+      const files=new DataTransfer();files.items.add(new File([png],'test.png',{type:'image/png'}));
+      input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      await wait(()=>photo.getAttribute('src').startsWith('/api/avatar?'));
+      await photo.decode();
+      return {pickerRequested, size:[photo.naturalWidth,photo.naturalHeight], src:photo.getAttribute('src')};
+    })()`);
+    assert.equal(saved.pickerRequested, true);
+    assert.deepEqual(saved.size, [192,192]);
+    await win.loadURL('osrs://dashboard/');
+    const restored = await wc.executeJavaScript(`(async()=>{
+      const img=document.querySelector('.monitor-mark');
+      for(let i=0;i<80;i++){if(img.getAttribute('src').startsWith('/api/avatar?')){await img.decode();return img.getAttribute('src');} await new Promise(r=>setTimeout(r,100));}
+      throw Error('Profile picture was not restored');
+    })()`);
+    assert.equal(restored, saved.src);
+    assert.ok(fs.existsSync(path.join(isolated, 'dashboard/avatar.png')));
+    console.log('PASS: clicking the portrait invokes the picker; selected image renders, stays local, and survives reload');
+  }
   await wc.executeJavaScript(`void window.open('https://oldschool.runescape.wiki/w/Varrock');
     void window.open('https://example.invalid/'); void window.open('osrs://dashboard/wiki');`);
   assert.deepEqual(external, ['https://oldschool.runescape.wiki/w/Varrock']);

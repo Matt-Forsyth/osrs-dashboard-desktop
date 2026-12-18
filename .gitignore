@@ -17,3 +17,4 @@ payload/osrs-wiki/*.db*
 **/profile.json
 **/custom-goals.json
 **/ge-latest.json
+**/avatar.png

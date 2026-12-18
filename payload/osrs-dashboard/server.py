@@ -12,12 +12,15 @@ from urllib.parse import parse_qs
 from uuid import uuid4
 from activity_history import Store,instant,sample_from
 import gilded
+import profile_avatar
 HERE=os.path.dirname(os.path.abspath(__file__))
 MAP_ROOT=Path(HERE).parent / "osrs-route-map"
 ART_ROOT=Path(HERE)/"assets"
 ASSETS={
     "/assets/theme.css":(ART_ROOT.name,"theme.css","text/css; charset=utf-8"),
     "/assets/dashboard.css":("","dashboard.css","text/css; charset=utf-8"),
+    "/assets/avatar-format.js":("","avatar-format.js","text/javascript; charset=utf-8"),
+    "/assets/avatar.js":("","avatar.js","text/javascript; charset=utf-8"),
     "/assets/wealth-history.js":("","wealth-history.js","text/javascript; charset=utf-8"),
     "/assets/items.css":("","items.css","text/css; charset=utf-8"),
     "/assets/items.js":("","items.js","text/javascript; charset=utf-8"),
@@ -339,6 +342,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400,json.dumps({"error":str(exc)}))
         if p=="/api/data":
             out,_=load_character()
+            out['avatar_revision']=profile_avatar.revision(Path(STATE).parent/'avatar.png') if out.get('character_name') else None
             goals,goals_error=load_goals()
             if goals_error:out["goals_error"]=goals_error
             out["goals"]=present_goals(goals)

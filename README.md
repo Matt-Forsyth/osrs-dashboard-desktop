@@ -6,6 +6,10 @@ An unofficial, account-neutral desktop dashboard for Old School RuneScape. The a
 
 Install [Character Snapshot](https://runelite.net/plugin-hub/show/character-snapshot) from RuneLite’s Plugin Hub. Leave its save folder at the default. Log into the character you want to link and open the bank once to capture it. The dashboard reads the character name from the snapshot; it never asks for an OSRS password. The first valid, newest snapshot links the app to that character. Switching RuneLite accounts does not mix their goals, snapshots, or history into the linked profile.
 
+Install [Gilded Spade Sync](https://runelite.net/plugin-hub/show/gilded-spade-sync) too if you want its faster updates. Both desktop apps detect it automatically and read the matching character on the same machine; the Gilded Spade website isn't required. Character Snapshot still provides account linking, verified map location, and fallback data. Open the full bank to capture bank contents. [RuneLite's Plugin Hub warns](https://raw.githubusercontent.com/runelite/plugin-hub/master/plugins/gilded-spade-sync) that Gilded Spade Sync itself sends your IP address to a third party.
+
+Click the picture next to your character name to select a PNG, JPEG, or WebP. The new profile picture stays on this device.
+
 Goals, profile, and activity history live in `%LOCALAPPDATA%\OSRS Dashboard` on Windows and `~/Library/Application Support/OSRS Dashboard` on macOS. To relink, close the app and back up the entire app data directory before launching it with a fresh export from a different character. The desktop edition starts with separate local settings from the previous Mac app. It does not include that app’s private chat service.
 
 ## Development

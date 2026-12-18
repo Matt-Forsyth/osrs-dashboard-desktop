@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.2]
+
+### Added
+- Added a clickable profile picture that lets each linked character choose a local image; there is no remote upload.
+- Automatically reads the local Gilded Spade Sync feed on both desktop platforms when installed, while retaining Character Snapshot for identity, verified map location, and fallbacks.
+
 ## [0.1.1]
 
 ### Changed

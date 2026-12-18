@@ -27,6 +27,9 @@ body {
 .monitor-header-inner { padding-block: 18px 12px; }
 .monitor-topline { display: flex; justify-content: space-between; align-items: center; gap: 18px 28px; }
 .monitor-identity { display: flex; align-items: center; gap: 12px; }
+.profile-picture { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius); background: transparent; }
+.profile-picture:not(:disabled) { cursor: pointer; }
+.profile-picture:not(:disabled):hover .monitor-mark { border-color: var(--gold); }
 .monitor-mark {
   display: block;
   flex: 0 0 42px;

@@ -4,7 +4,7 @@ Protocol checked against Plugin Hub pin 3e8625dc42c748066adebc3f75d8d0c064199afc
 No external hosts, game commands, or writes to RuneLite are supported.
 """
 from datetime import datetime, timezone
-from itertools import count
+from itertools import count, cycle
 import json
 from pathlib import Path
 import sys
@@ -18,6 +18,7 @@ CHARACTER = 'Character Snapshot'
 POLL = 5
 MAX_AGE = 15
 ACCOUNT = None
+PORTS = tuple(range(37780, 37790))
 WORN = {0:'HEAD', 1:'CAPE', 2:'AMULET', 3:'WEAPON', 4:'BODY', 5:'SHIELD',
         7:'LEGS', 9:'GLOVES', 10:'BOOTS', 12:'RING', 13:'AMMO'}
 STATES = {'FINISHED', 'IN_PROGRESS', 'NOT_STARTED'}
@@ -250,7 +251,8 @@ class Feed:
         except ImportError:
             print('Gilded unavailable: install the dashboard WebSocket dependency.', file=sys.stderr)
             return
-        port = 37780
+        ports = cycle(PORTS)
+        port = next(ports)
         previous, extra = {}, {}
         while not stop.is_set():
             started = monotonic()
@@ -260,9 +262,12 @@ class Feed:
                     previous, extra = Session(socket).capture(previous, extra)
                     self.publish(previous)
                 # The plugin serves one WebSocket at a time; don't hold it idle.
-                stop.wait(max(0, POLL - (monotonic() - started)))
+                if previous:
+                    stop.wait(max(0, POLL - (monotonic() - started)))
+                    continue
             except (OSError, WebSocketException, ValueError, EOFError, RecursionError):
                 self.publish({})
-                previous, extra = {}, {}
-                port = 37780 + (port - 37780 + 1) % 10
-                stop.wait(0.5 if port != 37780 else POLL)
+            # A different RuneLite client may already hold the first port.
+            previous, extra = {}, {}
+            port = next(ports)
+            stop.wait(0.5 if port != PORTS[0] else POLL)

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import history_prices
 import local_wiki
+import profile_avatar
 from profile_feed import Profile, write_json
 import server as dashboard
 
@@ -49,13 +50,32 @@ class PipeRequest(dashboard.H):
         return True
 
     def do_GET(self):
+        if self.path.partition('?')[0] == '/api/avatar':
+            if self.profile.name:
+                try:
+                    with (self.profile.pin.parent/'avatar.png').open('rb') as image:
+                        payload = image.read(profile_avatar.MAX_PNG+1)
+                    if len(payload) <= profile_avatar.MAX_PNG and payload.startswith(profile_avatar.PNG):
+                        return self.send(200, payload, 'image/png')
+                except OSError:
+                    pass
+            return self.send(404, '{"error":"No profile picture."}')
         if self.path.partition('?')[0] == '/map':
             self.path = '/map/' + self.path[4:]
         super().do_GET()
 
     def do_POST(self):
-        if self.path in ('/api/state', '/api/goals') and not self.profile.name:
+        if self.path in ('/api/state', '/api/goals', '/api/avatar') and not self.profile.name:
             return self.send(409, '{"error":"Link a RuneLite character first."}')
+        if self.path == '/api/avatar':
+            try:
+                data = profile_avatar.sanitize(json.load(self.rfile)['png'])
+                revision = profile_avatar.save(self.profile.pin.parent/'avatar.png', data)
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return self.send(400, '{"error":"Choose a valid PNG, JPEG, or WebP profile picture."}')
+            except OSError:
+                return self.send(503, '{"error":"Could not save your profile picture."}')
+            return self.send(200, json.dumps({'revision':revision}))
         if self.path != '/api/state':
             return super().do_POST()
         try:
@@ -153,13 +173,13 @@ def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument('--snapshot-dir', type=Path, default=Path.home()/'.runelite/osrs-companion')
     args.add_argument('--data-dir', type=Path, default=default_data_dir())
-    args.add_argument('--gilded', action='store_true')
+    args.add_argument('--no-gilded', action='store_true', help='read Character Snapshot only')
     options = args.parse_args()
     profile = configure(options.snapshot_dir, options.data_dir)
     stop = Event()
     output, sys.stdout = sys.stdout, sys.stderr
     Thread(target=dashboard.activity_recorder, args=(stop,), daemon=True).start()
-    if options.gilded:
+    if not options.no_gilded:
         Thread(target=start_gilded, args=(profile, stop), daemon=True).start()
     try:
         while line := sys.stdin.buffer.readline(MAX_FRAME + 1):

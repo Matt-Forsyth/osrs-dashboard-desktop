@@ -29,4 +29,4 @@ jobs:
             throw 'Unexpected embedded Python checksum'
           }
           Expand-Archive $archive 'native/test/fixtures/payload/runtime'
-      - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs
+      - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/avatar-format.test.cjs

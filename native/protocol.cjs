@@ -4,13 +4,13 @@ const HOME = 'osrs://dashboard';
 const TERRAIN = 'https://raw.githubusercontent.com/JoeGandy/RSMap/93d43271e61d2ab8c4e4dbad434087f2bfad35b9/public/tiles/';
 const DOCUMENTS = new Set(['/', '/wiki', '/wiki/', '/map', '/map/', '/map/index.html']);
 const GET = new Set([
-  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history',
+  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history', '/api/avatar',
   '/map/api/markers', '/map/api/location', '/map/api/tiles', '/map/api/route', '/map/api/heatmap',
   '/map/world-labels.json', '/map/app.js', '/map/map.js', '/map/style.css', '/map/styles.css',
   '/assets/theme.css', '/assets/dashboard.css', '/assets/wealth-history.js', '/assets/items.css',
-  '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf',
+  '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf', '/assets/avatar.js', '/assets/avatar-format.js',
 ]);
-const POST = new Set(['/api/goals', '/api/state']);
+const POST = new Set(['/api/goals', '/api/state', '/api/avatar']);
 const MAX_JSON = 256 * 1024;
 const CSP = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
