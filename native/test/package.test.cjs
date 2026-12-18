@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -14,10 +15,14 @@ test('packager targets Windows x64 and stages resources/payload explicitly', () 
   assert.throws(() => buildConfig(['darwin', 'universal', fixture]), /arm64.*x64/i);
 });
 
-test('packager fails early rather than creating a Windows artifact without Python', () => {
+test('packager fails early rather than creating a Windows artifact without Python', (t) => {
   const { checkPayload } = require('../package.cjs');
-  assert.throws(() => checkPayload({platform:'win32', payload:fixture}), /runtime.*python\.exe/i);
-  assert.doesNotThrow(() => checkPayload({platform:'darwin', payload:fixture}));
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'osrs-missing-runtime-'));
+  t.after(() => fs.rmSync(stage, {recursive:true, force:true}));
+  fs.mkdirSync(path.join(stage, 'osrs-dashboard'));
+  fs.copyFileSync(path.join(fixture, 'osrs-dashboard', 'desktop_bridge.py'), path.join(stage, 'osrs-dashboard', 'desktop_bridge.py'));
+  assert.throws(() => checkPayload({platform:'win32', payload:stage}), /runtime.*python\.exe/i);
+  assert.doesNotThrow(() => checkPayload({platform:'darwin', payload:stage}));
   assert.throws(() => checkPayload({platform:'darwin', payload:native}), /desktop_bridge\.py/i);
 });
 

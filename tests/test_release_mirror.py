@@ -11,7 +11,7 @@ from mirror import links, routes
 class MirrorTests(unittest.TestCase):
     def test_only_exact_manifest_assets_and_download_aliases_are_served(self):
         with TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             (root/'v0.1.0').mkdir()
             (root/'update-manifest.sig').write_bytes(b'test signature')
             (root/'v0.1.0/osrs-win.zip').write_bytes(b'zip')

@@ -19,4 +19,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Stage the embedded Windows test interpreter
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.11-embed-amd64.zip'
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ine '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964') {
+            throw 'Unexpected embedded Python checksum'
+          }
+          Expand-Archive $archive 'native/test/fixtures/payload/runtime'
       - run: node --test updates/updater.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs
