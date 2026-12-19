@@ -8,6 +8,10 @@ on:
         description: 'Optional draft tag (vX.Y.Z) whose exact Windows ZIP should be tested'
         type: string
         required: false
+      verify_restart:
+        description: 'Also run the interactive Windows updater diagnostic on the hosted runner'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -83,7 +87,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - &windows-replacement
         name: Replace a running Windows build with a newer packaged build
-        if: runner.os == 'Windows'
+        # The unsigned app may require a Windows security prompt on relaunch.
+        # Keep the transaction diagnostic opt-in on a hosted runner.
+        if: runner.os == 'Windows' && inputs.verify_restart == true
         shell: pwsh
         timeout-minutes: 25
         run: |
@@ -153,4 +159,12 @@ jobs:
       - run: node --test native/test/protocol.test.cjs
       - *install-electron
       - *windows-gui
+      - name: Launch the exact Windows release with its bundled bridge
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'osrs-release-smoke'
+          Expand-Archive -LiteralPath $env:OSRS_CI_RELEASE_ZIP -DestinationPath $root
+          node native/test/windows-release-smoke.cjs (Join-Path $root 'OSRS Dashboard') $env:OSRS_CI_RELEASE_VERSION
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - *windows-replacement

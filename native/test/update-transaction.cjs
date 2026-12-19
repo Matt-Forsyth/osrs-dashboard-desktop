@@ -54,6 +54,7 @@ async function run(){
   const children=[];
   const windowsProfiles=[];
   let windowsExe;
+  let windowsJobStatus;
   const originalHome=process.env.HOME;
   const childExit=child=>child.exitCode!==null || child.signalCode!==null;
   try {
@@ -95,6 +96,7 @@ async function run(){
     for await(const chunk of createReadStream(file)){hash.update(chunk);size+=chunk.length;}
     const job=await prepareJob({file,directory:jobDir,version,asset:{sha256:hash.digest('hex'),size}},
       {resources,current:installed.version,exe,platform,pid:old.pid});
+    if(!mac) windowsJobStatus=job.status;
     await startInstaller(job,!mac,{timeoutMs:120000});
     if(!mac){
       let state;
@@ -137,6 +139,12 @@ async function run(){
     assert.ok(!childExit(next),`replacement build must launch (exit ${next.exitCode}, signal ${next.signalCode})`);
     assert.equal(state?.stage,'installed','replacement app must report a healthy bridge');
     console.log(`PASS: ${platform} installed ${version} after old app exit, retained local data, and launched the replacement`);
+  } catch(error) {
+    if(windowsJobStatus) {
+      const state=await fs.readFile(windowsJobStatus,'utf8').then(JSON.parse).catch(()=>null);
+      console.error('Windows restart diagnostic:', {stage:state?.stage ?? 'no status',message:state?.message ?? ''});
+    }
+    throw error;
   } finally {
     for(const child of children) if(!childExit(child)){
       const stopped=once(child,'exit');child.kill();await stopped;
@@ -144,7 +152,11 @@ async function run(){
     if(originalHome===undefined) delete process.env.HOME;
     else process.env.HOME=originalHome;
     if(windowsExe) await windowsAppProcesses(windowsExe,true);
-    for(const dir of windowsProfiles) await fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+    for(const dir of windowsProfiles) await fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(error=>{
+      // The hosted runner is disposable. A locked profile must not hide the
+      // actual failure thrown by the installer or the health check.
+      console.warn('Windows smoke profile cleanup did not complete:',error.code);
+    });
     await fs.rm(scratch,{recursive:true,force:true,maxRetries:5,retryDelay:200});
   }
 }
