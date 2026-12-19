@@ -79,7 +79,7 @@ jobs:
         run: |
           node --test native/test/agent-ui.test.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node native/node_modules/electron/cli.js native/test/ge-prices-renderer.cjs
+          node native/test/ge-prices-renderer.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - &windows-replacement
         name: Replace a running Windows build with a newer packaged build

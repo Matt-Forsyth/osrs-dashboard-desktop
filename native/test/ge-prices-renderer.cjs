@@ -1,19 +1,33 @@
 'use strict';
 
-// Run with native/node_modules/.bin/electron native/test/ge-prices-renderer.cjs.
+// Run with node native/test/ge-prices-renderer.cjs.
 const assert = require('node:assert/strict');
 const {mkdtempSync, mkdirSync, readFileSync, rmSync} = require('node:fs');
 const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
+
+if (!process.versions.electron) {
+  const root = mkdtempSync(path.join(process.env.TMPDIR || require('node:os').tmpdir(), 'osrs-ge-renderer-'));
+  try {
+    require('node:child_process').execFileSync(require('electron'), [__filename, root],
+      {stdio:'inherit', timeout:45_000});
+  } finally {
+    // Chromium still holds profile files during will-quit on Windows.
+    rmSync(root, {recursive:true, force:true, maxRetries:8, retryDelay:250});
+  }
+  return;
+}
+
 const {app, BrowserWindow, protocol} = require('electron');
 const {HOME, dashboardHandler} = require('../protocol.cjs');
 
-const root = mkdtempSync(path.join(process.env.TMPDIR || require('node:os').tmpdir(), 'osrs-ge-renderer-'));
+const root = process.argv[2];
+assert.ok(path.isAbsolute(root), 'Pass an isolated test profile through the launcher');
 const profile = path.join(root, 'profile');
 mkdirSync(profile);
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-app.on('will-quit', () => rmSync(root, {recursive:true, force:true}));
+
 protocol.registerSchemesAsPrivileged([{
   scheme:'osrs', privileges:{standard:true, secure:true, supportFetchAPI:true, corsEnabled:true},
 }]);
@@ -101,7 +115,7 @@ async function run() {
   await delay(5_200);
   assert.equal(requests.length, count, 'closing Settings stops its status polling');
   console.log('PASS: Electron Settings shows GE status, check time, failure fallback and source; sends only POST {}; stops polling on close');
-  app.quit();
+  app.exit(0);
 }
 
-run().catch(error => { console.error(error); rmSync(root, {recursive:true, force:true}); app.exit(1); });
+run().catch(error => { console.error(error); app.exit(1); });
