@@ -1,28 +1,35 @@
 """Local GP estimates for RuneLite item captures.
 
-Only the full public OSRS Wiki /latest table is requested; player data stays
-local. Call start_price_refresh() at startup to warm the cache, or let estimate
-schedule it. The table persists at ~/.cache/osrs-dashboard/ge-latest.json and
-is refreshed on demand no more than once per 15 minutes per process; failed
-refreshes leave the last good table usable. See estimate() for valuation rules.
+Only public GrandExchange.com catalog pages are requested; player data stays
+local. The cache refreshes every five minutes while the dashboard is open,
+or on demand in Settings when the provider's cache permits. Failed refreshes
+leave the last good table usable. See estimate() for valuation rules.
 """
 
 from collections import Counter
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from http.client import HTTPException
 import json
+from math import ceil
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 from threading import Lock, Thread
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 COINS_ID = 995
-PRICE_TTL = 15 * 60
-PRICE_URL = 'https://prices.runescape.wiki/api/v1/osrs/latest'
-USER_AGENT = 'OSRS Dashboard/1.0 (local Grand Exchange valuation; full latest table)'
-CACHE_PATH = Path.home() / '.cache' / 'osrs-dashboard' / 'ge-latest.json'
+PRICE_TTL = 5 * 60
+PRICE_URL = 'https://api.grandexchange.com/api/items?game=osrs&pageSize=100&page='
+USER_AGENT = 'OSRS Dashboard/1.0 (+https://github.com/Matt-Forsyth/osrs-dashboard-desktop/issues)'
+CACHE_MIN_AGE = 60
+PAGE_SIZE = 100
+MAX_ITEMS = 8000
+MAX_PAGE_BYTES = 256 * 1024
+CACHE_PATH = Path.home() / '.cache' / 'osrs-dashboard' / 'ge-grandexchange.json'
 HIGH_ALCH_PATH = Path(__file__).resolve().parent / 'assets/high-alch.json'
 
 
@@ -34,103 +41,180 @@ def _item_id(key):
     return int(key) if key.isascii() and key.isdecimal() and len(key) <= 10 else 0
 
 
-def _fetch_prices():
-    # This request must remain independent of every player capture.
-    request = Request(PRICE_URL, headers={'User-Agent': USER_AGENT}, method='GET')
-    with urlopen(request, timeout=8) as response:
-        data = json.load(response)['data']
-    if not isinstance(data, dict):
-        raise ValueError('invalid GE price table')
+def _fetch_prices(on_cache_age=None):
+    # Browse the same public pages for every player: never transmit owned IDs,
+    # character name, or stack quantities. Don't publish partial updates.
     prices = {}
-    for key, row in data.items():
-        item_id = _item_id(key)
-        if item_id and isinstance(row, dict):
-            sides = [price for side in ('high', 'low') if _positive_int(price := row.get(side))]
-            if sides:
-                prices[item_id] = sum(sides) // len(sides)
+    seen = set()
+    total = None
+    max_age = CACHE_MIN_AGE
+    deadline = time.monotonic() + 120
+    for page in range(1, MAX_ITEMS // PAGE_SIZE + 1):
+        timeout = min(8, deadline - time.monotonic())
+        if timeout <= 0:
+            raise TimeoutError('GE price catalog timed out')
+        request = Request(PRICE_URL + str(page), headers={'User-Agent': USER_AGENT}, method='GET')
+        with urlopen(request, timeout=timeout) as response:
+            for seconds in re.findall(r'(?:^|,)\s*max-age\s*=\s*"?([0-9]{1,10})"?(?=\s*(?:,|$))',
+                                      response.headers.get('Cache-Control', ''), re.I):
+                max_age = max(max_age, int(seconds))
+            if on_cache_age is not None:
+                on_cache_age(max_age)
+            raw = response.read(MAX_PAGE_BYTES + 1)
+            if len(raw) > MAX_PAGE_BYTES:
+                raise ValueError('GE catalog page is too large')
+            data = json.loads(raw)
+        if not isinstance(data, dict) or data.get('page') != page or data.get('pageSize') != PAGE_SIZE:
+            raise ValueError('invalid GE catalog page')
+        if total is None:
+            total = data.get('total')
+            if not _positive_int(total) or total > MAX_ITEMS:
+                raise ValueError('invalid GE catalog size')
+        rows = data.get('items')
+        if (data.get('total') != total or not isinstance(rows, list)
+                or len(rows) != min(PAGE_SIZE, total - len(seen))):
+            raise ValueError('incomplete GE catalog page')
+        for row in rows:
+            item_id = row.get('id') if isinstance(row, dict) else None
+            if not _positive_int(item_id) or item_id in seen:
+                raise ValueError('invalid or duplicate GE item identifier')
+            seen.add(item_id)
+            quote = row.get('price')
+            if isinstance(quote, dict):
+                sides = [price for side in ('high', 'low') if _positive_int(price := quote.get(side))]
+                if sides:
+                    prices[item_id] = sum(sides) // len(sides)
+        if len(seen) == total:
+            break
     if not prices:
         raise ValueError('empty GE price table')
-    return prices
+    return prices, max_age
 
 
 class _PriceCache:
     def __init__(self, path):
         self.path = path
-        self._data = self._load()
+        stamp, prices, retry_not_before, failed = self._load()
+        self._data = stamp, prices
         self._lock = Lock()
         self._worker = None
-        self._retry_at = float('-inf')
+        self._state = 'failed' if failed else 'ready' if stamp is not None else 'idle'
+        now = time.monotonic()
+        wall = time.time()
+        age = max(0, wall - stamp) if stamp is not None else float('inf')
+        self._manual_at = now + max(0, retry_not_before - wall)
+        self._automatic_at = now + max(0, PRICE_TTL - age)
 
     def _load(self):
         try:
             with self.path.open(encoding='utf-8') as file:
                 cached = json.load(file)
-            stamp = cached['fetched_at']
-            if _positive_int(stamp) and _epoch(stamp) is not None:
-                prices = {i: p for k, p in cached['prices'].items()
-                          if (i := _item_id(k)) and _positive_int(p)}
-                if prices:
-                    return stamp, prices
+            stamp = cached.get('fetched_at')
+            stamp = stamp if _positive_int(stamp) and _epoch(stamp) is not None else None
+            prices = {i: p for k, p in cached.get('prices', {}).items()
+                      if (i := _item_id(k)) and _positive_int(p)} if stamp is not None else {}
+            retry = cached.get('retry_not_before')
+            if not _positive_int(retry) or _epoch(retry) is None:
+                # Read earlier cache files that stored only successful max-age.
+                old_age = cached.get('max_age')
+                retry = (stamp or 0) + (old_age if _positive_int(old_age) and old_age <= 9_999_999_999 else CACHE_MIN_AGE)
+            return stamp if prices else None, prices, retry, cached.get('last_check_failed') is True
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
-        return None, {}
+        return None, {}, 0, False
 
     def snapshot(self):
         # Each swap publishes a new table; a valuation keeps its own reference.
         with self._lock:
             return self._data
 
-    def _save(self, stamp, prices):
+    def status(self):
+        with self._lock:
+            return {'state': self._state, 'checkedAt': _iso(self._data[0]),
+                    'retryAfterSeconds': max(0, ceil(self._manual_at - time.monotonic()))}
+
+    def _save(self, stamp, prices, retry_not_before, failed):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.path.parent,
-                                prefix='.ge-latest-', delete=False) as file:
+                                prefix='.ge-grandexchange-', delete=False) as file:
             temporary = Path(file.name)
             try:
-                json.dump({'fetched_at': stamp, 'prices': prices}, file, separators=(',', ':'))
+                json.dump({'fetched_at': stamp, 'prices': prices, 'retry_not_before': retry_not_before,
+                           'last_check_failed': failed}, file, separators=(',', ':'))
                 file.close()
                 temporary.replace(self.path)
             finally:
                 temporary.unlink(missing_ok=True)
 
     def _refresh(self):
+        sample = None
+        max_age = CACHE_MIN_AGE
+
+        def remember_cache_age(seconds):
+            nonlocal max_age
+            max_age = max(max_age, seconds)
+
         try:
-            prices = _fetch_prices()
-            stamp = int(time.time())
-            with self._lock:
-                self._data = stamp, prices
-            self._save(stamp, prices)
-        except (OSError, ValueError, KeyError, TypeError, HTTPException):
-            # Keep the last good table, including on malformed API data. If
-            # disk persistence fails, the new prices still work in memory.
+            prices, advertised_age = _fetch_prices(remember_cache_age)
+            remember_cache_age(advertised_age)
+            sample = int(time.time()), prices
+        except HTTPError as error:
+            # Honor longer server backoff even on a manual refresh.
+            with error:
+                retry = error.headers.get('Retry-After', '') if error.headers else ''
+                if re.fullmatch(r'[0-9]{1,10}', retry):
+                    remember_cache_age(int(retry))
+                elif retry:
+                    try:
+                        remember_cache_age(ceil(parsedate_to_datetime(retry).timestamp() - time.time()))
+                    except (ValueError, TypeError, OverflowError, OSError):
+                        pass
+        except (OSError, ValueError, KeyError, TypeError, RecursionError, HTTPException):
+            # Keep the last complete table on a failed or partial fetch.
             pass
         finally:
+            retry_mono = time.monotonic() + max_age
+            try:
+                stamp, table = sample if sample is not None else self.snapshot()
+                self._save(stamp, table, ceil(time.time() + max_age), sample is None)
+            except OSError:
+                # Continue to use the table and honor the backoff in memory.
+                pass
             with self._lock:
+                if sample is not None:
+                    self._data = sample
+                self._state = 'ready' if sample is not None else 'failed'
+                self._manual_at = retry_mono
                 self._worker = None
 
-    def start(self):
+    def start(self, *, force=False):
         with self._lock:
             if self._worker is not None:
                 return self._worker
-            stamp, _ = self._data
-            if stamp is not None and 0 <= time.time() - stamp < PRICE_TTL:
-                return None
             current = time.monotonic()
-            if current < self._retry_at:
+            if current < self._manual_at or (not force and current < self._automatic_at):
                 return None
-            self._retry_at = current + PRICE_TTL
-            worker = Thread(target=self._refresh, name='osrs-ge-latest', daemon=True)
+            self._automatic_at = current + PRICE_TTL
+            worker = Thread(target=self._refresh, name='osrs-ge-market', daemon=True)
             self._worker = worker
+            self._state = 'checking'
             try:
                 worker.start()
             except RuntimeError:
                 self._worker = None
+                self._state = 'failed'
+                self._manual_at = current + CACHE_MIN_AGE
                 return None
             return worker
 
 
-def start_price_refresh():
-    """Warm the cache asynchronously; returns the active thread or None if fresh/throttled."""
-    return _cache.start()
+def start_price_refresh(*, force=False):
+    """Warm the cache asynchronously. A manual check skips the local five-minute timer."""
+    return _cache.start(force=force)
+
+
+def refresh_status():
+    return _cache.status()
 
 
 def _rows(container):

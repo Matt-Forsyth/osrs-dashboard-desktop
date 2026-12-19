@@ -75,7 +75,7 @@
   <div class="monitor-actions">
    <button id="wiki-open" type="button" class="monitor-refresh" aria-haspopup="dialog" aria-controls="wiki-reader">Wiki</button>
    <button id="settings-open" type="button" class="monitor-refresh" aria-haspopup="dialog" aria-controls="osrs-settings">Settings</button>
-   <button type="button" class="monitor-refresh" onclick="load()"><span aria-hidden="true">↻</span> Reload</button>
+
   </div>
  </div>
 </div>
@@ -131,20 +131,21 @@
  <button id="agent-chat-open" type="button" aria-controls="agent-chat-panel" aria-expanded="false" hidden>Ask OSRS</button>
  <section id="agent-chat-panel" aria-labelledby="agent-chat-title" hidden>
   <header class="agent-chat-header">
-   <div>
-    <h2 id="agent-chat-title">OSRS advice chat</h2>
-    <p>Only this conversation is sent to your selected provider when you press Send. Dashboard account data is not added.</p>
+   <h2 id="agent-chat-title">OSRS advice chat</h2>
+   <div class="agent-chat-header-actions">
+    <button id="agent-chat-expand" type="button" aria-controls="agent-chat-panel" aria-expanded="false">Expand</button>
+    <button id="agent-chat-close" type="button">Close</button>
    </div>
-   <button id="agent-chat-close" type="button">Close</button>
   </header>
   <p id="agent-chat-connection" role="status"></p>
   <div id="agent-chat-history" role="log" aria-label="Chat messages" tabindex="0"></div>
   <p id="agent-chat-status" role="status"></p>
   <form id="agent-chat-form" autocomplete="off">
+   <p id="agent-chat-sharing" role="status" aria-atomic="true"></p>
    <label for="agent-chat-question">Your OSRS question</label>
    <div class="agent-chat-composer">
-    <textarea id="agent-chat-question" rows="2" maxlength="4000" required></textarea>
-    <button id="agent-chat-send" type="submit" disabled>Send</button>
+    <textarea id="agent-chat-question" rows="2" maxlength="4000" placeholder="Enter to send · Shift+Enter for a new line" required></textarea>
+    <button id="agent-chat-send" type="submit" aria-describedby="agent-chat-connection agent-chat-sharing" disabled>Send</button>
    </div>
    <button id="agent-chat-reset" type="button" disabled>New chat</button>
   </form>

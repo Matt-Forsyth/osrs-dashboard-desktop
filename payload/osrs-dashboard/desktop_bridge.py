@@ -11,6 +11,7 @@ from threading import Event, Thread
 from time import monotonic
 from urllib.parse import urlsplit
 
+import agent_context
 import history_prices
 import local_wiki
 import profile_avatar
@@ -25,6 +26,7 @@ MAX_BODY = 1024 * 1024
 MAX_FRAME = 8 * MAX_BODY
 STARTED = monotonic()
 DIAGNOSTICS = {'dashboardErrors':0,'invalidFrames':0}
+GE_PRICES_PATH = '/api/ge-prices'
 
 
 def diagnostics():
@@ -92,7 +94,43 @@ class PipeRequest(dashboard.H):
         # Only the trusted main process can send frames on this dedicated pipe.
         return True
 
+    def handle_ge_prices(self):
+        invalid = '{"error":"Expected a GE price request without parameters."}'
+        if self.path != GE_PRICES_PATH:
+            return self.send(400, invalid)
+        if self.command == 'POST':
+            try:
+                if json.load(self.rfile) != {}:
+                    return self.send(400, invalid)
+            except (ValueError, RecursionError):
+                return self.send(400, invalid)
+            history_prices.start_price_refresh(force=True)
+        elif self.headers['Content-Length'] != '0':
+            return self.send(400, invalid)
+        return self.send(200, json.dumps(history_prices.refresh_status()))
+
     def do_GET(self):
+        if self.path.partition('?')[0] == GE_PRICES_PATH:
+            return self.handle_ge_prices()
+        if self.path == '/internal/agent-context' and self.headers['Content-Length'] == '0':
+            # Trusted stdio caller only. Do not register this in dashboard.H or the renderer protocol.
+            snapshot = self.profile.read()
+            goals, state = None, None
+            if self.profile.name:
+                try:
+                    goals, error = dashboard.load_goals()
+                    if error:
+                        goals = None
+                except RecursionError:
+                    pass
+                try:
+                    saved = dashboard.load_state()
+                    if isinstance(saved, dict) and isinstance(saved.get('manual', {}), dict):
+                        state = saved
+                except (OSError, ValueError, RecursionError):
+                    pass
+            return self.send(200, agent_context.build_context(snapshot, dashboard.GILDED.get(),
+                             linked_name=self.profile.name, goals=goals, state=state))
         if self.path == '/api/settings':
             result = {'version': self.version, 'shareSupport': self.support.enabled}
             if self.presence_enabled:
@@ -113,6 +151,8 @@ class PipeRequest(dashboard.H):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.partition('?')[0] == GE_PRICES_PATH:
+            return self.handle_ge_prices()
         if self.path in ('/api/settings','/api/support/preview','/api/support/submit','/api/support/discard'):
             return self.handle_support()
         if self.path in ('/api/state', '/api/goals', '/api/avatar') and not self.profile.name:
@@ -279,7 +319,7 @@ def configure(snapshot_dir, data_dir):
     dashboard.STATE = root / 'state.json'
     dashboard.CUSTOM_GOALS = root / 'custom-goals.json'
     dashboard.HISTORY = dashboard.Store(root / 'activity.sqlite3')
-    history_prices.CACHE_PATH = root / 'ge-latest.json'
+    history_prices.CACHE_PATH = root / 'ge-grandexchange.json'
     history_prices._cache = history_prices._PriceCache(history_prices.CACHE_PATH)
     local_wiki.DB_PATH = ROOT / 'osrs-wiki/wiki.db'
     return profile

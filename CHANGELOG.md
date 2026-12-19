@@ -2,9 +2,20 @@
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-19
+
 ### Added
 - Restored text-only OSRS chat with configurable OpenAI and Anthropic endpoints, encrypted API keys, and GitHub Copilot sign-in.
-- Added an optional private NVIDIA trial route for internal test builds; public builds do not select it by default.
+- Added separate, default-off options to share current game data with the selected AI and search the live OSRS Wiki for sources.
+- Added **Expand** and **Restore** to chat without clearing the draft or transcript.
+- Added **Settings → GE Prices → Check now** to check Grand Exchange prices on demand.
+
+### Changed
+- Switched Bank and Inventory valuations to [GrandExchange.com](https://grandexchange.com/), checked every five minutes while the dashboard is open. Owned item IDs and quantities stay on-device.
+- Prepared a Developer ID–signed, notarized Mac build and a Windows x64 portable build from the same public source.
+
+### Removed
+- Removed the dashboard toolbar's redundant Reload button and the two long chat sharing notices. Sharing controls remain in Settings.
 
 ## [0.1.5]
 

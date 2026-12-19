@@ -1,17 +1,18 @@
 'use strict';
 
 const HOME = 'osrs://dashboard';
+const GE_PRICES = '/api/ge-prices';
 const TERRAIN = 'https://raw.githubusercontent.com/JoeGandy/RSMap/93d43271e61d2ab8c4e4dbad434087f2bfad35b9/public/tiles/';
 const DOCUMENTS = new Set(['/', '/wiki', '/wiki/', '/map', '/map/', '/map/index.html']);
 const GET = new Set([
-  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history', '/api/avatar', '/api/settings',
+  ...DOCUMENTS, '/api/desktop-health', '/api/data', '/api/wiki', '/api/history', '/api/wealth-history', '/api/avatar', '/api/settings', GE_PRICES,
   '/map/api/markers', '/map/api/location', '/map/api/tiles', '/map/api/route', '/map/api/heatmap',
   '/map/world-labels.json', '/map/app.js', '/map/map.js', '/map/style.css', '/map/styles.css',
   '/assets/theme.css', '/assets/dashboard.css', '/assets/wealth-history.js', '/assets/items.css',
   '/assets/items.js', '/assets/wiki.css', '/assets/wiki.js', '/assets/osrs-plain-11.ttf', '/assets/avatar.js', '/assets/avatar-format.js', '/assets/settings.js', '/assets/settings.css',
   '/api/agent-settings', '/assets/agent-chat.js', '/assets/agent-chat.css',
 ]);
-const POST = new Set(['/api/goals', '/api/state', '/api/avatar', '/api/check-update', '/api/settings', '/api/support/preview', '/api/support/submit', '/api/support/discard', '/api/agent-settings', '/api/agent-chat']);
+const POST = new Set(['/api/goals', '/api/state', '/api/avatar', '/api/check-update', '/api/settings', '/api/support/preview', '/api/support/submit', '/api/support/discard', '/api/agent-settings', '/api/agent-chat', GE_PRICES]);
 const MAX_JSON = 256 * 1024;
 const CSP = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
@@ -42,6 +43,10 @@ function allowResource({url, method, resourceType}) {
   if (dashboardURL(url)) return !['mainFrame', 'subFrame'].includes(resourceType) || dashboardDocument(url);
   return method === 'GET' && resourceType === 'image' && url.startsWith(TERRAIN) &&
     /^(?:\d{1,5}\/){3}\d{1,5}\.png$/.test(url.slice(TERRAIN.length));
+}
+
+function externalLink(value) {
+  return value === 'https://grandexchange.com/' || wikiLink(value);
 }
 
 function readRoute(pathname) {
@@ -103,16 +108,23 @@ function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled', agent, Agen
     } else if (!(method === 'GET' && readable) && !(method === 'DELETE' && pathname === '/api/goals')) {
       return problem(405, 'Unsupported dashboard method.');
     }
+    if (pathname === GE_PRICES && (url.search || (method === 'POST' && !/^\{\s*\}$/.test(body.trim())))) {
+      return problem(400, 'Expected a GE price request without parameters.');
+    }
     try {
       if (pathname === '/api/agent-settings' || pathname === '/api/agent-chat') {
         if (url.search) return problem(400, 'Agent requests cannot include a query.');
         if (!agent) return problem(503, 'The dashboard agent is unavailable.');
         try {
           let data;
-          if (pathname === '/api/agent-chat') data={reply:await agent.chat(JSON.parse(body))};
+          if (pathname === '/api/agent-chat') {
+            const input=JSON.parse(body);
+            data=agent.chatDetailed ? await agent.chatDetailed(input) : {reply:await agent.chat(input)};
+          }
           else {
-            const {provider,endpoint,model,hasKey,available,internalTrial}=method==='GET' ? await agent.getSettings() : await agent.saveSettings(JSON.parse(body));
-            data={provider,endpoint,model,hasKey,available,...(internalTrial===true?{internalTrial:true}:{})};
+            const {provider,endpoint,model,hasKey,available,internalTrial,shareGameContext,searchWiki}=method==='GET' ? await agent.getSettings() : await agent.saveSettings(JSON.parse(body));
+            data={provider,endpoint,model,hasKey,available,...(internalTrial===true?{internalTrial:true}:{}),
+              ...(shareGameContext===true?{shareGameContext:true}:{}),...(searchWiki===true?{searchWiki:true}:{})};
           }
           const headers=responseHeaders();
           headers.set('Content-Type','application/json; charset=utf-8');
@@ -146,4 +158,4 @@ function dashboardHandler(bridge, {checkUpdate=async()=> 'disabled', agent, Agen
   };
 }
 
-module.exports = { HOME, TERRAIN, dashboardDocument, wikiLink, allowResource, dashboardHandler };
+module.exports = { HOME, TERRAIN, dashboardDocument, wikiLink, externalLink, allowResource, dashboardHandler };

@@ -29,6 +29,7 @@ body:has(#agent-chat-open:not([hidden])) .monitor-footer { padding-block-end: 68
 .agent-chat :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .agent-chat #agent-chat-open, .agent-chat #agent-chat-send { border-color: var(--gold); color: var(--gold); }
 #agent-chat-open { border-radius: 999px; box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
+.agent-chat:has(#agent-chat-panel[data-expanded="true"]:not([hidden])) > #agent-chat-open { display: none; }
 #agent-chat-panel {
   position: absolute;
   inset-inline-end: 0;
@@ -45,10 +46,20 @@ body:has(#agent-chat-open:not([hidden])) .monitor-footer { padding-block-end: 68
   color: var(--text);
   box-shadow: 0 10px 32px rgb(0 0 0 / .5);
 }
+#agent-chat-panel[data-expanded="true"] {
+  position: fixed;
+  inset: max(var(--chat-inset), env(safe-area-inset-top))
+    max(var(--chat-inset), env(safe-area-inset-right))
+    max(var(--chat-inset), env(safe-area-inset-bottom))
+    max(var(--chat-inset), env(safe-area-inset-left));
+  width: auto;
+  height: auto;
+}
 .agent-chat-header {
   display: flex;
   flex: none;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
@@ -56,8 +67,9 @@ body:has(#agent-chat-open:not([hidden])) .monitor-footer { padding-block-end: 68
   background: var(--raised);
 }
 .agent-chat-header h2 { margin: 0; color: var(--gold); font: 400 21px/1.2 var(--heading-font); }
-.agent-chat-header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.agent-chat-header-actions { display: flex; gap: 6px; }
 #agent-chat-connection, #agent-chat-status { margin: 0; padding: 5px 14px; color: var(--muted); font-size: 13px; }
+#agent-chat-connection { overflow-wrap: anywhere; }
 #agent-chat-status:empty { padding: 0; }
 #agent-chat-history {
   display: flex;
@@ -82,10 +94,15 @@ body:has(#agent-chat-open:not([hidden])) .monitor-footer { padding-block-end: 68
 .agent-chat-user { align-self: flex-end; background: var(--bg); }
 .agent-chat-message strong { color: var(--gold); font-size: 12px; }
 .agent-chat-message p { margin: 3px 0 0; white-space: pre-wrap; }
+.agent-chat-wiki-status, #agent-chat-sharing { color: var(--muted); font-size: 13px; }
+.agent-chat-sources { margin: 3px 0 0; padding-inline-start: 1.25em; font-size: 13px; }
+.agent-chat-sources a { color: var(--gold); text-decoration: underline; }
 #agent-chat-form { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); }
+#agent-chat-sharing { margin: 0 0 6px; }
+#agent-chat-sharing:empty { display: none; }
 #agent-chat-form label { display: block; margin-bottom: 4px; }
 .agent-chat-composer { display: flex; align-items: flex-end; gap: 8px; }
-#agent-chat-question, #osrs-settings-agent-form :is(input, select) {
+#agent-chat-question, #osrs-settings-agent-form :is(input:not([type="checkbox"]), select) {
   box-sizing: border-box;
   min-width: 0;
   padding: 7px 9px;
@@ -97,9 +114,10 @@ body:has(#agent-chat-open:not([hidden])) .monitor-footer { padding-block-end: 68
 }
 #agent-chat-question { flex: 1; min-height: 44px; resize: none; }
 #agent-chat-reset { margin-top: 6px; }
-#osrs-settings-agent-form label { display: grid; gap: 3px; margin-top: 8px; }
-#osrs-settings-agent-form :is(input, select) { width: 100%; min-height: 44px; }
+#osrs-settings-agent-form label { margin-top: 8px; }
+#osrs-settings-agent-form label:not(.osrs-settings-opt-in) { display: grid; gap: 3px; }
+#osrs-settings-agent-form :is(input:not([type="checkbox"]), select) { width: 100%; min-height: 44px; }
 #osrs-settings-agent-form :disabled { opacity: .6; }
 @media (max-width: 640px) {
-  #agent-chat-question, #osrs-settings-agent-form :is(input, select) { font-size: 16px; }
+  #agent-chat-question, #osrs-settings-agent-form :is(input:not([type="checkbox"]), select) { font-size: 16px; }
 }

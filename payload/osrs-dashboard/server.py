@@ -244,9 +244,11 @@ def archive_gilded_activity():
     HISTORY.record(sample)
 
 def activity_recorder(stop):
+    from history_prices import start_price_refresh
     last_error=None
     while not stop.is_set():
         try:
+            start_price_refresh()
             archive_activity()
             archive_gilded_activity()
             last_error=None

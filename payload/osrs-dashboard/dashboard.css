@@ -147,7 +147,7 @@ body {
   background: var(--surface);
 }
 .monitor-refresh { padding-inline: 8px; border-radius: var(--radius); }
-.monitor-refresh span { margin-right: 3px; color: var(--mint); }
+
 .monitor-nav button:focus-visible, .monitor-refresh:focus-visible { outline-offset: -3px; }
 
 #main { padding-block: 22px 32px; }

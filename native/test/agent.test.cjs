@@ -63,6 +63,50 @@ test('settings are local and persist only encrypted credentials', async (t) => {
 const messages = [{ role: 'user', content: 'How do I train Prayer?' }];
 const openaiReply = (content) => Response.json({ choices: [{ message: { content } }] });
 
+test('game context and live Wiki lookup are independent, default off and separated', async (t) => {
+  const searchInputs=[], sent=[];
+  let contextReads=0;
+  const {agent,make}=await fixture(t,{
+    loadGameContext:async()=>{contextReads++; return {schemaVersion:1,sections:{skills:{status:'available',data:{Mining:{level:37}}},
+      bank:{status:'available',data:[{name:'Rune pickaxe',quantity:1}]}}};},
+    searchWiki:async input=>{searchInputs.push(input); return [{title:'Mining training',url:'https://oldschool.runescape.wiki/w/Mining_training',extract:'Train Mining with a pickaxe.'}];},
+    copilot:async ({messages:input})=>{sent.push(input);return 'Try this Mining route.';},
+  });
+  await agent.saveSettings({provider:'copilot',model:'fixture'});
+  await agent.chatDetailed({messages, shareGameContext:true});
+  assert.equal(contextReads,0);
+  assert.deepEqual(searchInputs,[]);
+  await agent.saveSettings({shareGameContext:true,searchWiki:true});
+  assert.equal(contextReads,0);
+  assert.equal((await make().getSettings()).shareGameContext,true);
+  const response=await agent.chatDetailed({messages});
+  assert.deepEqual(searchInputs,[messages[0].content]);
+  assert.equal(contextReads,1);
+  assert.match(sent.at(-1)[0].content,/Rune pickaxe/);
+  assert.match(sent.at(-1)[0].content,/Train Mining with a pickaxe/);
+  assert.deepEqual(response.sources,[{title:'Mining training',url:'https://oldschool.runescape.wiki/w/Mining_training'}]);
+  assert.equal(response.wikiStatus,'ok');
+  assert.equal((await agent.saveSettings({provider:'openai',shareGameContext:true})).shareGameContext??false,false);
+});
+
+test('revoking snapshot sharing while it loads prevents any provider request', async (t) => {
+  let release, entered;
+  const ready=new Promise(resolve=>{entered=resolve;});
+  const snapshot=new Promise(resolve=>{release=resolve;});
+  const {agent,error}=await fixture(t,{
+    loadGameContext:()=>{entered(); return snapshot;},
+    copilot:async()=>assert.fail('provider cannot receive snapshot after revocation'),
+  });
+  await agent.saveSettings({provider:'copilot',model:'fixture'});
+  await agent.saveSettings({shareGameContext:true});
+  const chat=agent.chatDetailed({messages});
+  const refusal=assert.rejects(chat,error(409,'Agent settings changed. Send your message again to use the new settings.'));
+  await ready;
+  await agent.saveSettings({shareGameContext:false});
+  release({skills:{Mining:{level:37}}});
+  await refusal;
+});
+
 test('OpenAI uses Chat Completions with an OSRS prompt and sanitized text messages', async (t) => {
   const requests = [];
   const { agent } = await fixture(t, { fetch: async (url, init) => {
@@ -205,6 +249,46 @@ test('chat validates text-only roles and both input limits before network access
 });
 
 const trialEndpoint = 'https://router.example.ts.net:8443/v1';
+
+test('the trial recipient blocks both opt-ins even with a different model or provider', async (t) => {
+  for (const [provider, endpoint] of [
+    ['openai', trialEndpoint],
+    ['anthropic', `${new URL(trialEndpoint).origin}/other-path`],
+    ['openai', trialEndpoint.replace('.net:', '.net.:')],
+  ]) {
+    await t.test(`${provider} ${endpoint}`, async (t) => {
+      const lookups = [], requests = [];
+      const {agent, make} = await fixture(t, {
+        internalTrialEndpoint: trialEndpoint,
+        loadGameContext: async () => { lookups.push('game'); },
+        searchWiki: async () => { lookups.push('wiki'); },
+        fetch: async (url, init) => {
+          requests.push({url, body: JSON.parse(init.body)});
+          return provider === 'anthropic'
+            ? Response.json({content: [{type: 'text', text: 'Synthetic reply'}]}) : openaiReply('Synthetic reply');
+        },
+      });
+      // Simulate older settings that already had both choices enabled for this host.
+      const unprotected = make({internalTrialEndpoint: undefined});
+      await unprotected.saveSettings({provider, endpoint, model: 'alternate-model', apiKey: secret});
+      await unprotected.saveSettings({shareGameContext: true, searchWiki: true});
+
+      assert.deepEqual(await agent.chatDetailed({messages}), {reply: 'Synthetic reply'});
+      assert.deepEqual(lookups, []);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].url, `${endpoint}/${provider === 'anthropic' ? 'messages' : 'chat/completions'}`);
+      assert.equal(requests[0].body.model, 'alternate-model');
+      const expected = {provider, endpoint, model: 'alternate-model', hasKey: true, available: true, testDataOnly: true};
+      assert.deepEqual(await agent.getSettings(), expected);
+      assert.deepEqual(await agent.saveSettings({shareGameContext: true, searchWiki: true}), expected);
+
+      const publicSettings = await agent.saveSettings({endpoint: 'https://api.example.test/v1'});
+      assert.equal(publicSettings.testDataOnly, undefined);
+      assert.equal(publicSettings.shareGameContext, undefined);
+      assert.equal(publicSettings.searchWiki, true);
+    });
+  }
+});
 
 test('the private trial rejects messages over 8 KiB of UTF-8 before sending', async (t) => {
   const requests = [];

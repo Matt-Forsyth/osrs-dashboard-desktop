@@ -1,7 +1,7 @@
 {
   "name": "osrs-dashboard-native",
   "productName": "OSRS Dashboard",
-  "version": "0.1.5",
+  "version": "0.1.9",
   "private": true,
   "description": "Native shell for the OSRS dashboard",
   "main": "main.cjs",

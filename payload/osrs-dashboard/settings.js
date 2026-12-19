@@ -22,9 +22,21 @@
       </div>
       <p id="osrs-settings-update-status" class="osrs-settings-status" role="status"></p>
     </section>
+    <section class="osrs-settings-section" aria-labelledby="osrs-settings-ge-title">
+      <div class="osrs-settings-row">
+        <div>
+          <h3 id="osrs-settings-ge-title">GE prices</h3>
+          <p>Source: <a href="https://grandexchange.com/" target="_blank" rel="noopener noreferrer" style="color:var(--gold,#e5ba72)">GrandExchange.com</a></p>
+        </div>
+        <button id="osrs-settings-ge-check" type="button" disabled>Check now</button>
+      </div>
+      <p>The dashboard checks the public price catalog about every five minutes while the dashboard is open. Your account data stays on this device.</p>
+      <p>Last successful check: <time id="osrs-settings-ge-checked-at">Not yet</time></p>
+      <p id="osrs-settings-ge-status" class="osrs-settings-status" role="status"></p>
+    </section>
     <section class="osrs-settings-section" aria-labelledby="osrs-settings-agent-title">
       <h3 id="osrs-settings-agent-title">OSRS advice chat</h3>
-      <p>Chat sends only your conversation to the selected provider when you press Send. Dashboard account data is not added. Saving these settings starts a new conversation.</p>
+      <p>Your conversation goes to the selected AI provider when you press Send. Both options below are off by default. Saving these settings starts a new conversation.</p>
       <form id="osrs-settings-agent-form" autocomplete="off" aria-describedby="osrs-settings-agent-hint">
         <label>Provider
           <select id="osrs-settings-agent-provider" disabled>
@@ -37,6 +49,17 @@
         <label>Model <input id="osrs-settings-agent-model" type="text" placeholder="Provider default" spellcheck="false" disabled></label>
         <label id="osrs-settings-agent-key-field">API key <input id="osrs-settings-agent-key" type="password" autocomplete="off" spellcheck="false" disabled></label>
         <p id="osrs-settings-agent-hint"></p>
+        <label class="osrs-settings-opt-in">
+          <input id="osrs-settings-agent-share-game-context" type="checkbox" aria-describedby="osrs-settings-agent-context-copy osrs-settings-agent-preferences-note" disabled>
+          Share game context
+        </label>
+        <p id="osrs-settings-agent-context-copy">Sends the linked character’s current gameplay details (skills, quests, unlocks, location, items, equipment, bank, goals, and more) to your selected AI only when you press Send. This never shares credentials or raw files.</p>
+        <label class="osrs-settings-opt-in">
+          <input id="osrs-settings-agent-search-wiki" type="checkbox" aria-describedby="osrs-settings-agent-wiki-copy osrs-settings-agent-preferences-note" disabled>
+          Search the live OSRS Wiki
+        </label>
+        <p id="osrs-settings-agent-wiki-copy">Sends only your question text to the public OSRS Wiki when you press Send, never your game snapshot.</p>
+        <p id="osrs-settings-agent-preferences-note" role="status" hidden></p>
         <div class="osrs-settings-actions">
           <button id="osrs-settings-agent-save" type="submit" disabled>Save chat settings</button>
           <button id="osrs-settings-agent-clear" type="button" hidden>Remove saved key</button>
@@ -82,6 +105,15 @@
   const version = find('version');
   const update = find('update');
   const updateStatus = find('update-status');
+  const geCheck = find('ge-check');
+  const geCheckedAt = find('ge-checked-at');
+  const geStatus = find('ge-status');
+  const geMessages = new Map([
+    ['idle', 'Market prices have not been checked yet.'],
+    ['checking', 'Checking market prices…'],
+    ['ready', 'Market prices are ready.'],
+    ['failed', 'Could not check market prices. Cached prices are used when available.'],
+  ]);
   const agentForm = find('agent-form');
   const provider = find('agent-provider');
   const endpoint = find('agent-endpoint');
@@ -89,6 +121,9 @@
   const key = find('agent-key');
   const keyField = find('agent-key-field');
   const agentHint = find('agent-hint');
+  const shareGameContext = find('agent-share-game-context');
+  const searchWiki = find('agent-search-wiki');
+  const preferencesNote = find('agent-preferences-note');
   const agentSave = find('agent-save');
   const agentClear = find('agent-clear');
   const agentStatus = find('agent-status');
@@ -122,11 +157,51 @@
     return readJSON ? response.json() : null;
   }
 
+  function setGeStatus(text) {
+    if (geStatus.textContent !== text) geStatus.textContent = text;
+  }
+
+  async function loadGePrices(state, manual = false) {
+    if (state.geTimer != null) clearTimeout(state.geTimer);
+    state.geTimer = null;
+    const request = ++state.geRequest;
+    if (manual) {
+      geCheck.disabled = true;
+      setGeStatus(geMessages.get('checking'));
+    }
+    try {
+      const data = await local('/api/ge-prices', manual ? {} : undefined);
+      if (session !== state || state.geRequest !== request) return;
+      const message = geMessages.get(data?.state);
+      const checkedAt = typeof data?.checkedAt === 'string' ? new Date(data.checkedAt) : null;
+      if (!message || (checkedAt && !Number.isFinite(checkedAt.getTime())) ||
+          (!checkedAt && data.checkedAt !== null) ||
+          !Number.isSafeInteger(data.retryAfterSeconds) || data.retryAfterSeconds < 0) {
+        throw new Error('Invalid price status');
+      }
+      const checking = data.state === 'checking';
+      const minutes = Math.ceil(data.retryAfterSeconds / 60);
+      const retry = data.state === 'failed' && minutes > 0
+        ? ` Try again in about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.` : '';
+      geCheckedAt.dateTime = checkedAt ? data.checkedAt : '';
+      geCheckedAt.textContent = checkedAt ? checkedAt.toLocaleString() : 'Not yet';
+      setGeStatus(message + retry);
+      geCheck.disabled = checking;
+      state.geTimer = setTimeout(() => void loadGePrices(state), checking ? 1000 : 5000);
+    } catch {
+      if (session !== state || state.geRequest !== request) return;
+      geCheck.disabled = false;
+      setGeStatus('Could not reach the local price service. Cached prices are used when available.');
+    }
+  }
+
   function agentSettings(data) {
     if (!data || !agentEndpoints.has(data.provider) || typeof data.endpoint !== 'string' || typeof data.model !== 'string'
         || typeof data.hasKey !== 'boolean' || typeof data.available !== 'boolean') throw new Error('Invalid chat settings');
-    const {provider, endpoint, model, hasKey, available, internalTrial} = data;
-    return {provider, endpoint, model, hasKey, available, ...(internalTrial===true?{internalTrial:true}:{})};
+    const {provider, endpoint, model, hasKey, available} = data;
+    return {provider, endpoint, model, hasKey, available, internalTrial:data.internalTrial === true,
+      testDataOnly:data.internalTrial === true || data.testDataOnly === true,
+      shareGameContext:data.shareGameContext === true, searchWiki:data.searchWiki === true};
   }
 
   function agentDraft() {
@@ -147,6 +222,8 @@
     endpoint.value = data?.endpoint || '';
     model.value = data?.model || '';
     key.value = '';
+    shareGameContext.checked = !data?.testDataOnly && data?.shareGameContext === true;
+    searchWiki.checked = !data?.testDataOnly && data?.searchWiki === true;
   }
 
   function renderAgent(state) {
@@ -160,6 +237,13 @@
     provider.disabled = model.disabled = agentSave.disabled = locked;
     endpoint.disabled = locked || copilot;
     key.disabled = locked || copilot || trial || loopback;
+    shareGameContext.disabled = locked || saved?.testDataOnly || changed;
+    searchWiki.disabled = locked || saved?.testDataOnly;
+    const preferenceNotice = saved?.testDataOnly
+      ? `${saved.internalTrial ? 'The private NVIDIA trial' : 'This destination'} is for test data only. Game context sharing and live Wiki lookup are disabled.`
+      : changed ? 'Changing providers or endpoints turns off game context sharing. Save first, then re-enable it if you want to share with the new connection.' : '';
+    preferencesNote.hidden = !preferenceNotice;
+    preferencesNote.textContent = preferenceNotice;
     endpoint.placeholder = agentEndpoints.get(provider.value) || '';
     keyField.hidden = copilot || trial || loopback;
     agentClear.hidden = !saved?.hasKey || copilot || changed;
@@ -191,6 +275,7 @@
   }
 
   async function saveAgent(state, payload, clearing = false) {
+    const connectionChanged = !sameAgentConnection(state.agent, payload);
     state.agentSaving = true;
     key.value = '';
     agentStatus.textContent = 'Saving chat settings…';
@@ -202,6 +287,9 @@
       fillAgentSettings(state.agent);
       agentStatus.textContent = clearing && !state.agent.hasKey ? 'Saved API key removed.'
         : state.agent.available ? 'Chat settings saved.' : 'Chat settings saved. Chat is not ready.';
+      if (connectionChanged && !state.agent.testDataOnly && !state.agent.shareGameContext) {
+        agentStatus.textContent += ' Game context sharing is off for the new connection. Re-enable Share game context if you want to share.';
+      }
     } catch {
       // The write may have taken effect; do not make further edits against stale connection settings.
       state.agent = null;
@@ -277,15 +365,22 @@
   opener.addEventListener('click', () => {
     if (modal.open) return;
     session = {load:'loading', version:'', shareSupport:false, saving:false, checking:false, sending:false, preview:null,
-      presenceAvailable:false, shareOnlinePresence:false, presenceSaving:false, presenceError:false, agent:null, agentSaving:false};
+      presenceAvailable:false, shareOnlinePresence:false, presenceSaving:false, presenceError:false, agent:null, agentSaving:false,
+      geRequest:0, geTimer:null};
     updateStatus.textContent = '';
+    geCheckedAt.dateTime = '';
+    geCheckedAt.textContent = 'Not yet';
+    geCheck.disabled = true;
+    setGeStatus('Loading market status…');
     void load(session);
     void loadAgent(session);
+    void loadGePrices(session);
     modal.showModal();
   });
 
   function dismiss() {
     if (!session || session.saving || session.sending || session.presenceSaving || session.agentSaving) return;
+    if (session.geTimer != null) clearTimeout(session.geTimer);
     discard(session.preview?.id);
     session.preview = null;
     render(session);
@@ -299,6 +394,7 @@
   close.addEventListener('click', dismiss);
   modal.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   reload.addEventListener('click', () => { if (session?.load === 'error') { close.focus(); void load(session); } });
+  geCheck.addEventListener('click', () => { if (session && !geCheck.disabled) void loadGePrices(session, true); });
 
   provider.addEventListener('change', () => {
     const state = session;
@@ -339,14 +435,19 @@
       key.focus();
       return;
     }
+    // The trial response may mask saved opt-ins. Omit its disabled settings so the backend can preserve them where allowed.
+    if (!state.agent.testDataOnly) {
+      draft.shareGameContext = !changed && shareGameContext.checked;
+      draft.searchWiki = searchWiki.checked;
+    }
     void saveAgent(state, draft);
   });
 
   agentClear.addEventListener('click', () => {
     const state = session;
     if (!state?.agent?.hasKey || state.agentSaving || !sameAgentConnection(agentDraft(), state.agent)) return;
-    const {provider, endpoint, model} = state.agent;
-    void saveAgent(state, {provider, endpoint, model, clearKey:true}, true);
+    const {provider, endpoint, model, testDataOnly, shareGameContext, searchWiki} = state.agent;
+    void saveAgent(state, {provider, endpoint, model, clearKey:true, ...(!testDataOnly && {shareGameContext, searchWiki})}, true);
   });
 
   update.addEventListener('click', async () => {

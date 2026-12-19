@@ -9,7 +9,7 @@ const { promisify } = require('node:util');
 const { name, productName, description, version, devDependencies } = require('./package.json');
 
 const ROOT = __dirname;
-const FILES = ['bridge.cjs', 'main.cjs', 'protocol.cjs', 'agent.cjs', 'agent-copilot.cjs'];
+const FILES = ['bridge.cjs', 'main.cjs', 'protocol.cjs', 'agent.cjs', 'agent-copilot.cjs', 'agent-wiki.cjs'];
 const APP_ID = 'com.forsythdevelopment.osrsdashboard';
 const run = promisify(execFile);
 

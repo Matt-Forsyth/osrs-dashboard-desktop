@@ -2,58 +2,155 @@ name: Desktop checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      verify_release_tag:
+        description: 'Optional draft tag (vX.Y.Z) whose exact Windows ZIP should be tested'
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
-  bridge:
-    strategy:
-      matrix:
-        host: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.host }}
+  trial-router:
+    if: inputs.verify_release_tag == ''
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - run: python -B -m unittest discover -s tests -v
       - run: python -B -m unittest discover -s support/agent-trial -v
-      - uses: actions/setup-node@v4
+  bridge:
+    if: inputs.verify_release_tag == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.host }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - &setup-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -B -m unittest discover -s tests -v
+      - &setup-node
+        uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Stage the embedded Windows test interpreter
+      - &windows-python
+        name: Stage the embedded Windows test interpreter
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.11-embed-amd64.zip'
           Invoke-WebRequest 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip' -OutFile $archive
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ine '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964') {
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964') {
             throw 'Unexpected embedded Python checksum'
           }
-          Expand-Archive $archive 'native/test/fixtures/payload/runtime'
-      - run: node --test updates/updater.test.cjs updates/installer.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/avatar-format.test.cjs
-      - run: node --test native/test/agent.test.cjs native/test/agent-copilot.test.cjs native/test/agent-ui.test.cjs
+          # The stdio fixture and the real checkout GUI use separate payloads.
+          Expand-Archive -LiteralPath $archive -DestinationPath 'native/test/fixtures/payload/runtime'
+          Expand-Archive -LiteralPath $archive -DestinationPath 'payload/runtime'
+          # Embedded Python uses only paths in this file, not the bridge script's directory.
+          Set-Content -LiteralPath 'payload/runtime/python314._pth' -Encoding ascii -Value @('python314.zip', '.', '../osrs-dashboard')
+          & './payload/runtime/python.exe' -B -X utf8 './payload/osrs-dashboard/desktop_bridge.py' --help | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - run: node --test updates/updater.test.cjs updates/installer.test.cjs native/test/bridge.test.cjs native/test/package.test.cjs native/test/protocol.test.cjs native/test/ge-prices-protocol.test.cjs native/test/avatar-format.test.cjs
+      - run: node --test native/test/agent.test.cjs native/test/agent-copilot.test.cjs native/test/agent-ui.test.cjs native/test/agent-wiki.test.cjs
       - run: node --test support/cloudflare/gateway.test.mjs
       - if: runner.os != 'Windows'
         run: |
           python -B -W error -m unittest discover -s support/origin -v
           PYTHON=python node --test support/cloudflare/gateway-origin.test.mjs
-      - name: Install Electron build tools for the Windows replacement test
+      - &install-electron
+        name: Install Electron build tools for the Windows smoke tests
         if: runner.os == 'Windows'
         run: npm --prefix native ci --no-audit --no-fund
-      - name: Replace a running Windows build with a newer packaged build
+      - &windows-gui
+        name: Exercise Windows Electron chat and GE Settings
         if: runner.os == 'Windows'
         shell: pwsh
+        timeout-minutes: 5
+        env:
+          OSRS_CHAT_GUI: '1'
+        run: |
+          node --test native/test/agent-ui.test.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node native/node_modules/electron/cli.js native/test/ge-prices-renderer.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - &windows-replacement
+        name: Replace a running Windows build with a newer packaged build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 25
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'osrs-native-update'
           New-Item -ItemType Directory -Force $root | Out-Null
           $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.11-embed-amd64.zip'
           $wiki = Join-Path $root 'wiki.db'
           python -c "import sqlite3,sys; cx=sqlite3.connect(sys.argv[1]); cx.execute('create table pages(title text, text text)'); cx.commit(); cx.close()" $wiki
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $payload = Join-Path $root 'payload'
           python scripts/stage_payload.py --target win32 --runtime $archive --wiki $wiki --output $payload
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:OSRS_CI_PAYLOAD = $payload
           $env:OSRS_CI_PACK_ROOT = $root
-          node -e "const {join}=require('node:path'); const {build,buildConfig}=require('./native/package.cjs'); const cfg=buildConfig(['win32','x64',process.env.OSRS_CI_PAYLOAD]); (async()=>{await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'first'), releaseVersion:'0.0.1'}); await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'second'),releaseVersion:'0.0.2'});})().catch(e=>{console.error(e);process.exit(1);})"
+          node -e "const {join}=require('node:path'); const {build,buildConfig}=require('./native/package.cjs'); const cfg=buildConfig(['win32','x64',process.env.OSRS_CI_PAYLOAD]); (async()=>{await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'first'), releaseVersion:'0.0.1'}); if (!process.env.OSRS_CI_RELEASE_ZIP) await build({...cfg,out:join(process.env.OSRS_CI_PACK_ROOT,'second'),releaseVersion:'0.0.2'});})().catch(e=>{console.error(e);process.exit(1);})"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node native/test/update-transaction.cjs (Join-Path $root 'first\OSRS Dashboard-win32-x64') (Join-Path $root 'second\OSRS-Dashboard-0.0.2-win32-x64.zip') 0.0.2
+          if ($env:OSRS_CI_RELEASE_ZIP) {
+            $candidate = $env:OSRS_CI_RELEASE_ZIP
+            $version = $env:OSRS_CI_RELEASE_VERSION
+          } else {
+            $candidate = Join-Path $root 'second/OSRS-Dashboard-0.0.2-win32-x64.zip'
+            $version = '0.0.2'
+          }
+          node native/test/update-transaction.cjs (Join-Path $root 'first/OSRS Dashboard-win32-x64') $candidate $version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  draft-windows-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_release_tag != ''
+    runs-on: windows-latest
+    permissions:
+      # GitHub hides drafts from tokens without push access. Never grant this to push/PR checks.
+      contents: write
+    steps:
+      - name: Download and verify the exact Windows ZIP from the draft release
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_RELEASE_TAG: ${{ inputs.verify_release_tag }}
+        run: |
+          $tag = $env:VERIFY_RELEASE_TAG
+          if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Expected verify_release_tag in vX.Y.Z format' }
+          $version = $tag.Substring(1)
+          $name = "OSRS-Dashboard-$version-win32-x64.zip"
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=50" --paginate --slurp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $pages = ConvertFrom-Json -InputObject ($json -join "`n") -NoEnumerate
+          $drafts = @(foreach ($page in $pages) { $page | Where-Object { $_.draft -and $_.tag_name -ceq $tag } })
+          if ($drafts.Count -ne 1) { throw "Expected exactly one draft release for $tag" }
+          $assets = @($drafts[0].assets | Where-Object { $_.name -ceq $name -and $_.state -ceq 'uploaded' })
+          if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '\Asha256:[0-9a-f]{64}\z' -or $assets[0].size -le 0) {
+            throw "Expected uploaded asset $name with a GitHub SHA-256 digest"
+          }
+          $zip = Join-Path $env:RUNNER_TEMP $name
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $name --output $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $digest = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $assets[0].digest -or (Get-Item -LiteralPath $zip).Length -ne $assets[0].size) {
+            throw "Downloaded draft asset does not match GitHub's digest and size: $name"
+          }
+          Write-Host "Verified draft asset $name ($digest)"
+          "OSRS_CI_RELEASE_ZIP=$zip" >> $env:GITHUB_ENV
+          "OSRS_CI_RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+      - *checkout
+      - *setup-python
+      - *setup-node
+      - *windows-python
+      - run: node --test native/test/protocol.test.cjs
+      - *install-electron
+      - *windows-gui
+      - *windows-replacement

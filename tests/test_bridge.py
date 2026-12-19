@@ -183,6 +183,7 @@ class BridgeTests(unittest.TestCase):
                 page, body = send('/')
                 self.assertEqual(page['status'], 200)
                 self.assertIn(b'Waiting for RuneLite', body)
+                self.assertNotIn(b'onclick="load()"', body)
                 self.assertEqual(send('/api/state', 'POST', '{"manual":{}}')[0]['status'], 409)
                 stamp = datetime.now(timezone.utc).isoformat()
                 coin = {'itemId': 995, 'name': 'Coins', 'quantity': 20, 'slot': 0}

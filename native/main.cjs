@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, dialog, Menu, protocol, safeStorage, session, shell } = require('electron');
 const { startBridge } = require('./bridge.cjs');
-const { HOME, dashboardDocument, wikiLink, allowResource, dashboardHandler } = require('./protocol.cjs');
+const { HOME, dashboardDocument, externalLink, allowResource, dashboardHandler } = require('./protocol.cjs');
 const {createAgent, AgentError} = require('./agent.cjs');
 const {copilot} = require('./agent-copilot.cjs');
+const {createWikiSearch} = require('./agent-wiki.cjs');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'osrs', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
@@ -43,9 +44,9 @@ function isolatedProfile(args) {
   return {data, snapshot, home};
 }
 
-function openWiki(url) {
-  if (wikiLink(url)) void shell.openExternal(url).catch(() => {
-    console.warn('OSRS Dashboard could not open the Wiki link.');
+function openExternalLink(url) {
+  if (externalLink(url)) void shell.openExternal(url).catch(() => {
+    console.warn('OSRS Dashboard could not open the external link.');
   });
 }
 
@@ -67,11 +68,11 @@ function createWindow() {
   wc.on('will-frame-navigate', event => {
     if (dashboardDocument(event.url)) return;
     event.preventDefault();
-    if (event.isMainFrame) openWiki(event.url);
+    if (event.isMainFrame) openExternalLink(event.url);
   });
   wc.on('will-redirect', event => { if (!dashboardDocument(event.url)) event.preventDefault(); });
   wc.setWindowOpenHandler(({url}) => {
-    openWiki(url);
+    openExternalLink(url);
     return {action: 'deny'};
   });
   return win.loadURL(`${HOME}/`).then(() => {
@@ -190,7 +191,14 @@ const ready = primary ? app.whenReady().then(async () => {
   const version = app.isPackaged ? app.getVersion() : require('./package.json').version;
   bridge = startBridge(payload, {isolated,version});
   const agent = createAgent({directory:app.getPath('userData'),safeStorage,copilot:isolated?undefined:copilot,
-    internalTrialEndpoint:privateTrialEndpoint()});
+    internalTrialEndpoint:privateTrialEndpoint(),
+    loadGameContext: async()=>{
+      const reply=await bridge.request('GET','/internal/agent-context',null);
+      if(reply.status!==200 || reply.body.length>128*1024) return undefined;
+      return JSON.parse(reply.body.toString('utf8'));
+    },
+    searchWiki: createWikiSearch(),
+  });
   dashboardSession.protocol.handle('osrs', dashboardHandler(bridge,{checkUpdate:()=>checkUpdates(true),agent,AgentError}));
   const win = await createWindow();
   if(app.isPackaged){
